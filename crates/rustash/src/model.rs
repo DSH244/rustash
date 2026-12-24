@@ -153,6 +153,29 @@ pub struct DlqRow {
 impl DlqRow {
     /// DLQ list entry — key order matches the QStash API reference, absent fields omitted.
     pub fn to_dlq_json(&self) -> Value {
+        let body_json: Option<Value> = if self.kind == "failure_callback" {
+            self.body
+                .as_deref()
+                .and_then(|b| serde_json::from_slice::<Value>(b).ok())
+        } else {
+            None
+        };
+        let source_message_id = body_json
+            .as_ref()
+            .and_then(|v| v.get("sourceMessageId"))
+            .and_then(Value::as_str)
+            .map(String::from)
+            .unwrap_or_else(|| self.message_id.clone());
+        let workflow_run_id = crate::workflow::workflow_run_id_of(&self.headers).or_else(|| {
+            if self.kind == "failure_callback" {
+                body_json
+                    .as_ref()
+                    .and_then(|v| v.get("sourceHeader"))
+                    .and_then(crate::workflow::workflow_run_id_of)
+            } else {
+                None
+            }
+        });
         jmap([
             ("dlqId", Some(json!(&self.dlq_id))),
             ("messageId", Some(json!(&self.message_id))),
@@ -181,6 +204,12 @@ impl DlqRow {
             ("responseHeader", self.response_headers.clone()),
             ("callerIP", self.caller_ip.as_ref().map(|t| json!(t))),
             ("labels", Some(json!(&self.labels))),
+            ("kind", Some(json!(&self.kind))),
+            ("retried", Some(json!(self.retried))),
+            ("lastError", self.last_error.as_ref().map(|e| json!(e))),
+            ("dlqCreatedAt", Some(json!(self.dlq_created_at))),
+            ("sourceMessageId", Some(json!(source_message_id))),
+            ("workflowRunId", workflow_run_id.map(Value::String)),
         ])
     }
 }
