@@ -390,7 +390,7 @@ const EVENT_INSERT_SQL: &str = r#"INSERT INTO message_events (tenant_id, time, m
 
 /// appendEvent — one lifecycle row; best-effort outside state transactions.
 ///
-/// `body_max` caps the message body copied into the event. QStash documents the log entry's
+/// `body_max` caps the message and response bodies copied into the event. QStash documents the log entry's
 /// `body` as the message body, so small messages keep it on every lifecycle row. Large ones
 /// do not, because the copy is not free: base64 inflates 1.33x and a message produces several
 /// rows, so a 200 KiB payload wrote ~536 KiB of `message_events` per delivery and a 1 MiB
@@ -407,7 +407,7 @@ pub fn append_event(
 ) -> rusqlite::Result<()> {
     let stored_body = m.body.as_deref().filter(|b| b.len() <= body_max);
     let mut stmt = conn.prepare_cached(EVENT_INSERT_SQL)?;
-    stmt.execute(params![
+    #[rustfmt::skip] stmt.execute(params![
         m.tenant_id,
         now_ms(),
         m.id,
@@ -423,7 +423,7 @@ pub fn append_event(
         m.headers.to_string(),
         body_to_base64(stored_body),
         extras.response_status,
-        body_to_base64(extras.response_body.as_deref()),
+        body_to_base64(extras.response_body.as_deref().filter(|b| b.len() <= body_max)),
         extras.response_headers.as_ref().map(|v| v.to_string()),
         m.timeout_ms,
         m.callback_url,

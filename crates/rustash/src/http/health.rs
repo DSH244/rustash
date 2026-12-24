@@ -1,7 +1,7 @@
 //! Liveness, readiness, and the fallback that answers every unmatched path.
 
 use axum::extract::State;
-use axum::http::{StatusCode, Uri};
+use axum::http::{header::CONTENT_TYPE, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
@@ -35,6 +35,24 @@ pub(super) async fn readiness(State(state): State<AppState>) -> Response {
         )
             .into_response()
     }
+}
+
+pub(super) async fn metrics(State(state): State<AppState>) -> Response {
+    let snapshot = {
+        let conn = state.db.conn.lock().unwrap();
+        match crate::metrics::collect(&conn, &state.config) {
+            Ok(snapshot) => snapshot,
+            Err(e) => {
+                return AppError::new(500, format!("metrics unavailable: {e}")).into_response();
+            }
+        }
+    };
+    (
+        StatusCode::OK,
+        [(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
+        snapshot.render(),
+    )
+        .into_response()
 }
 
 pub(super) async fn not_found(uri: Uri) -> Response {

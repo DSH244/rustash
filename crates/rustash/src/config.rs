@@ -8,6 +8,7 @@ use std::env;
 /// Shipping the pay-as-you-go figure means a step that QStash would have let finish is not
 /// aborted and retried mid-flight here.
 pub const DEFAULT_MAX_HTTP_TIMEOUT_MS: i64 = 2 * 60 * 60 * 1000;
+pub const DEFAULT_EVENT_RESPONSE_BODY_RETENTION_HOURS: i64 = 24;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -61,6 +62,16 @@ pub struct Config {
 }
 
 impl Config {
+    /// How long a response body stays in `message_events` before it is cleared while the
+    /// event metadata remains available for the normal log-retention window. `0` disables
+    /// the early body cleanup.
+    pub fn event_response_body_retention_hours(&self) -> i64 {
+        env_int(
+            &["EVENT_RESPONSE_BODY_RETENTION_HOURS"],
+            DEFAULT_EVENT_RESPONSE_BODY_RETENTION_HOURS,
+        )
+    }
+
     /// SQLite file path derived from `DATABASE_URL`. Accepts a bare path,
     /// `sqlite:<path>`, `sqlite://<path>` or `file:<path>` forms. For personal use a
     /// server URL is meaningless; the port keeps the env-var NAME for parity.
@@ -341,6 +352,15 @@ mod tests {
         // The shipped lease is shorter than that, so renewal is what keeps it valid.
         assert!(cfg.lease_ms < cfg.max_http_timeout_ms);
         assert!(cfg.resolve_lease_renewal().unwrap().is_some());
+    }
+
+    #[test]
+    fn event_response_body_retention_defaults_to_24_hours() {
+        assert_eq!(DEFAULT_EVENT_RESPONSE_BODY_RETENTION_HOURS, 24);
+        assert_eq!(
+            Config::for_test().event_response_body_retention_hours(),
+            DEFAULT_EVENT_RESPONSE_BODY_RETENTION_HOURS
+        );
     }
 
     fn base() -> Config {

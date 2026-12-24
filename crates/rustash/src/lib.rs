@@ -16,6 +16,7 @@ pub mod headers;
 pub mod http;
 pub mod ids;
 pub mod lease;
+pub mod metrics;
 pub mod model;
 pub mod outcome;
 pub mod retention;

@@ -406,11 +406,17 @@ impl Engine {
             return;
         }
 
+        let latency_ms = now_ms().saturating_sub(row.not_before).max(0) as u64;
+        crate::metrics::record_delivery_duration(duration_ms, latency_ms);
+
         match response {
             Ok(resp) if (200..300).contains(&resp.status.unwrap_or(0)) => {
                 {
                     let mut conn = self.db.conn.lock().unwrap();
                     let owned = complete_delivery(&mut conn, &row, &resp);
+                    if owned {
+                        crate::metrics::record_delivery_succeeded();
+                    }
                     if !owned {
                         tracing::debug!(
                             message_id = %row.id,
@@ -446,10 +452,12 @@ impl Engine {
                 let error = format!("endpoint returned {}", resp.status.unwrap_or(0));
                 // Non-retryable answers must not burn the remaining attempts.
                 if is_non_retryable(resp.status.unwrap_or(0), resp.headers.as_ref()) {
+                    crate::metrics::record_delivery_failed();
                     self.exhaust(&row, &error, &Some(resp)).await;
                     return;
                 }
                 if row.retried >= row.max_retries {
+                    crate::metrics::record_delivery_failed();
                     self.exhaust(&row, &error, &Some(resp)).await;
                     return;
                 }
@@ -465,6 +473,7 @@ impl Engine {
                     "delivery failed; will retry"
                 );
                 self.retry(&row, &error, delay_ms, Some(&resp)).await;
+                crate::metrics::record_delivery_retried();
             }
             Err(error) => {
                 if row.retried >= row.max_retries {
@@ -476,6 +485,7 @@ impl Engine {
                         error = %error,
                         "delivery error; retries exhausted"
                     );
+                    crate::metrics::record_delivery_failed();
                     self.exhaust(&row, &error, &None).await;
                     return;
                 }
@@ -490,6 +500,7 @@ impl Engine {
                     "delivery error; will retry"
                 );
                 self.retry(&row, &error, delay_ms, None).await;
+                crate::metrics::record_delivery_retried();
             }
         }
     }

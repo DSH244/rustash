@@ -29,15 +29,14 @@ fn unversioned_routes() -> Vec<Route> {
         ("/health", get(health::health)),
         ("/healthz", get(health::health)),
         ("/readyz", get(health::readiness)),
+        ("/metrics", get(health::metrics)),
     ]
 }
-
 /// Versioned routes that stay OUTSIDE the tenant middleware: liveness must answer without a
 /// token, which is why the health routes are registered separately from `api_routes`.
 fn versioned_public_routes() -> Vec<Route> {
     vec![("/health", get(health::health))]
 }
-
 /// Every authed API route, as `(suffix after the version prefix, methods)`.
 ///
 /// `any(..)` reproduces the reference server, which does not restrict the pause/resume and
@@ -195,6 +194,7 @@ mod tests {
 GET /health
 GET /healthz
 GET /readyz
+GET /metrics
 GET /v2/health
 GET /v1/health
 POST /v2/publish
