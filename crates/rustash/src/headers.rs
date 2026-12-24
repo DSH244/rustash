@@ -1,9 +1,7 @@
-//! Publish-header parsing, ported from the fork `core/headers.js`:
-//!  - `Upstash-Forward-<name>` → `<name>` (multi-value preserved, deduped),
-//!  - `Upstash-Workflow-*` pass through as-is (lowercased like fetch Headers),
-//!  - top-level `Content-Type` under the canonical key (overrides forwarded casing),
-//!  - NON_FORWARDABLE reserved names are dropped,
-//!  - every other `Upstash-*` header is consumed, non-Upstash headers dropped.
+//! Publish-header parsing (fork `core/headers.js`): `Upstash-Forward-<name>` → `<name>`
+//! (deduped), `Upstash-Workflow-*` pass through lowercased, top-level `Content-Type` wins
+//! under the canonical key, `NON_FORWARDABLE` names are dropped, and other `Upstash-*`
+//! headers are consumed while non-Upstash headers are dropped.
 
 use serde_json::{json, Map, Value};
 
@@ -13,8 +11,7 @@ use crate::retry_expr::validate_retry_delay_expr;
 
 const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
-/// Delivery stamps + hop-by-hop framing are never client-forwardable (fork list incl.
-/// lowercase `content-type`).
+/// Delivery stamps + hop-by-hop framing are never client-forwardable (incl. `content-type`).
 const NON_FORWARDABLE: [&str; 16] = [
     "upstash-signature",
     "upstash-message-id",
@@ -34,8 +31,7 @@ const NON_FORWARDABLE: [&str; 16] = [
     "content-type",
 ];
 
-/// Never replicated to the destination under `Upstash-Header-Forward`, on top of
-/// `NON_FORWARDABLE`: the publisher's own credentials and this service's control headers.
+/// Credentials and control headers never replicated under `Upstash-Header-Forward`.
 const NEVER_FORWARDED_ON_HEADER_FORWARD: [&str; 8] = [
     "authorization",
     "cookie",
@@ -50,8 +46,7 @@ const NEVER_FORWARDED_ON_HEADER_FORWARD: [&str; 8] = [
 /// One inbound header pair, with the (fetch-normalized) lowercase name.
 pub type HeaderEntry = (String, String);
 
-/// Build fetch-`Headers`-ordered entries: sorted by lowercase name, values in
-/// insertion order within a name.
+/// Build fetch-`Headers`-ordered entries: sorted by lowercase name, values in insertion order.
 pub fn entries_sorted(mut pairs: Vec<HeaderEntry>) -> Vec<HeaderEntry> {
     // Stable sort by name — JS `Headers.forEach` iterates the sorted header list.
     pairs.sort_by(|a, b| a.0.cmp(&b.0));
@@ -95,8 +90,7 @@ pub struct FlowControlSpec {
 pub struct MessageSpec {
     pub method: String,
     pub forward_headers: Value,
-    /// `Upstash-Header-Forward: true` (or `?upstash-header-forward=true`): forward every
-    /// inbound header verbatim instead of only the `Upstash-Forward-*` set.
+    /// `Upstash-Header-Forward: true` (or query flag): forward every inbound header verbatim.
     pub header_forward: bool,
     pub content_type: Option<String>,
     pub timeout_ms: Option<i64>,
@@ -196,7 +190,8 @@ fn parse_callback_family(entries: &[HeaderEntry], prefix: &str) -> VResult<Callb
     for (name, value) in entries {
         if name.starts_with(&forward_prefix) {
             let target = &name[forward_prefix.len()..];
-            if !target.is_empty() {
+            let lower = target.to_ascii_lowercase();
+            if !target.is_empty() && !NON_FORWARDABLE.contains(&lower.as_str()) {
                 forward
                     .entry(target.to_string())
                     .or_insert_with(|| Value::Array(vec![]))
@@ -514,13 +509,15 @@ pub fn spec_not_before(spec: &MessageSpec, now_ms: i64) -> Option<i64> {
     None
 }
 
-/// Workflow LazyFetch detection: workflow step messages carry their result in
-/// `Upstash-Workflow-RunId`, so the destination fetches it from the workflow run.
-/// Failure callbacks already carry the failure details in their request body.
+/// Workflow LazyFetch detection: step messages carry their result in `Upstash-Workflow-RunId`;
+/// failure callbacks carry their payload in the request body and must not be emptied.
 pub fn is_workflow_message(headers: &Value) -> bool {
+    let is_true = |name: &str| {
+        first_header(headers, name).is_some_and(|value| value.eq_ignore_ascii_case("true"))
+    };
     first_header(headers, "upstash-workflow-runid").is_some()
-        && !first_header(headers, "upstash-workflow-failure-callback")
-            .is_some_and(|value| value.eq_ignore_ascii_case("true"))
+        && !is_true("upstash-workflow-failure-callback")
+        && !is_true("upstash-workflow-is-failure")
 }
 
 #[cfg(test)]
@@ -528,12 +525,10 @@ mod tests {
     use super::*;
 
     fn e(pairs: &[(&str, &str)]) -> Vec<HeaderEntry> {
-        entries_sorted(
-            pairs
-                .iter()
-                .map(|(n, v)| (n.to_ascii_lowercase(), v.to_string()))
-                .collect(),
-        )
+        let pairs = pairs
+            .iter()
+            .map(|(n, v)| (n.to_ascii_lowercase(), v.to_string()));
+        entries_sorted(pairs.collect())
     }
 
     fn opts() -> ParseOpts {
@@ -543,7 +538,6 @@ mod tests {
             max_timeout_ms: 120_000,
         }
     }
-
     #[test]
     fn forward_headers_and_content_type_canonicalization() {
         let spec = parse_publish_headers(
@@ -570,7 +564,6 @@ mod tests {
         let keys: Vec<&String> = spec.forward_headers.as_object().unwrap().keys().collect();
         assert_eq!(keys, vec!["x-dup", "x-foo", "Content-Type"]);
     }
-
     #[test]
     fn workflow_headers_pass_through_and_dedupe() {
         let spec = parse_publish_headers(
@@ -588,25 +581,21 @@ mod tests {
             json!(["1.0"])
         );
     }
-
     #[test]
     fn workflow_failure_callbacks_keep_their_body() {
         let run_id = json!({"upstash-workflow-runid": ["run_1"]});
         assert!(is_workflow_message(&run_id));
-
-        let failure = json!({
-            "upstash-workflow-runid": ["run_1"],
-            "upstash-workflow-failure-callback": ["true"],
-        });
+        let mut failure = run_id.clone();
+        failure["upstash-workflow-failure-callback"] = json!(["true"]);
         assert!(!is_workflow_message(&failure));
-
-        let failure_upper = json!({
-            "upstash-workflow-runid": ["run_1"],
-            "upstash-workflow-failure-callback": ["TRUE"],
-        });
-        assert!(!is_workflow_message(&failure_upper));
+        failure["upstash-workflow-failure-callback"] = json!(["TRUE"]);
+        assert!(!is_workflow_message(&failure));
+        let mut is_failure = run_id.clone();
+        is_failure["upstash-workflow-is-failure"] = json!(["true"]);
+        assert!(!is_workflow_message(&is_failure));
+        is_failure["upstash-workflow-is-failure"] = json!(["TRUE"]);
+        assert!(!is_workflow_message(&is_failure));
     }
-
     #[test]
     fn method_retries_timeout_delay_not_before() {
         let spec = parse_publish_headers(
@@ -636,7 +625,6 @@ mod tests {
         let err = parse_publish_headers(&e(&[("upstash-timeout", "0s")]), &opts()).unwrap_err();
         assert_eq!(err.0, "Upstash-Timeout must be positive");
     }
-
     #[test]
     fn not_before_wins_over_delay() {
         let spec = parse_publish_headers(
@@ -659,7 +647,6 @@ mod tests {
         let spec3 = parse_publish_headers(&e(&[]), &opts()).unwrap();
         assert_eq!(spec_not_before(&spec3, 0), None);
     }
-
     #[test]
     fn dedupe_headers_both_names() {
         let s1 = parse_publish_headers(&e(&[("upstash-deduplication-id", "X")]), &opts()).unwrap();
@@ -673,7 +660,6 @@ mod tests {
         .unwrap();
         assert_eq!(s3.dedupe_id.as_deref(), Some("X"));
     }
-
     #[test]
     fn flow_control_pairing_and_grammar() {
         let spec = parse_publish_headers(
@@ -710,7 +696,6 @@ mod tests {
             "Upstash-Flow-Control-Value must set parallelism and/or rate"
         );
     }
-
     #[test]
     fn callback_family() {
         let spec = parse_publish_headers(
@@ -727,7 +712,6 @@ mod tests {
         assert_eq!(opts["method"], "PUT");
         assert_eq!(opts["forwardHeaders"]["x-note"], json!(["hi"]));
     }
-
     #[test]
     fn labels_and_redact_and_content_dedupe() {
         let spec = parse_publish_headers(
@@ -749,12 +733,8 @@ mod tests {
             parse_publish_headers(&e(&[("upstash-redact-fields", "bogus")]), &opts()).unwrap_err();
         assert_eq!(err.0, "invalid Upstash-Redact-Fields directive \"bogus\"");
     }
-
-    /// `Upstash-Header-Forward: true` forwards every inbound header verbatim instead of only
-    /// the `Upstash-Forward-*` set (documented: "since most webhook services do not allow
-    /// header prefixing, we introduced a configuration option to enable forwarding all
-    /// incoming request headers"). The publisher's own credentials and this service's control
-    /// headers must never travel with the delivery.
+    /// `Upstash-Header-Forward: true` forwards every inbound header verbatim (the documented
+    /// webhook escape hatch), but never the publisher's credentials or control headers.
     #[test]
     fn header_forward_replicates_inbound_headers_but_never_credentials() {
         let spec = parse_publish_headers(
@@ -792,9 +772,7 @@ mod tests {
             );
         }
     }
-
-    /// Without the flag, an inbound custom header is not forwarded — the pre-existing
-    /// contract for callers that never opt in.
+    /// Without the flag, an inbound custom header is not forwarded.
     #[test]
     fn header_forward_is_opt_in() {
         let spec = parse_publish_headers(&e(&[("x-region", "eu")]), &opts()).unwrap();

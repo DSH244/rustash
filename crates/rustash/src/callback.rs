@@ -12,6 +12,32 @@ use crate::ids;
 use crate::model::{DeliveryResponse, MessageRow};
 use crate::time::now_ms;
 
+const CALLBACK_DROP_HEADERS: [&str; 9] = [
+    "content-type",
+    "content-length",
+    "host",
+    "connection",
+    "transfer-encoding",
+    "keep-alive",
+    "te",
+    "upgrade",
+    "expect",
+];
+
+fn source_body_value(body: Option<&[u8]>, redact_body: bool) -> Value {
+    match body {
+        Some(b) if redact_body => Value::String(base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            format!("REDACTED:{}", ids::sha256_hex(b)),
+        )),
+        Some(b) => Value::String(base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            b,
+        )),
+        None => json!(""),
+    }
+}
+
 /// buildCallbackBody — the documented QStash callback JSON (numbers as STRING ms,
 /// bodies base64, headers map->string[]).
 pub fn build_callback_body(
@@ -24,24 +50,33 @@ pub fn build_callback_body(
         .get("body")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let source_body = match &row.body {
-        Some(b) if redact_body => Value::String(base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            format!("REDACTED:{}", ids::sha256_hex(b)),
-        )),
-        Some(b) => Value::String(base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            b,
-        )),
-        None => json!(""),
-    };
-    let source_header = redact_headers(&row.headers, &redact);
+    callback_body_with_context(
+        row,
+        response,
+        dlq_id,
+        &redact,
+        source_body_value(row.body.as_deref(), redact_body),
+        None,
+    )
+}
 
+fn callback_body_with_context(
+    row: &MessageRow,
+    response: &Option<DeliveryResponse>,
+    dlq_id: Option<&str>,
+    redact: &Value,
+    source_body: Value,
+    workflow_run_id: Option<&str>,
+) -> Value {
+    let source_header = redact_headers(&row.headers, redact);
     let mut body = Map::new();
     body.insert(
         "status".into(),
         json!(response.as_ref().and_then(|r| r.status).unwrap_or(0)),
     );
+    if let Some(run_id) = workflow_run_id {
+        body.insert("workflowRunId".into(), json!(run_id));
+    }
     body.insert(
         "header".into(),
         match response.as_ref().and_then(|r| r.headers.clone()) {
@@ -84,6 +119,29 @@ pub fn build_callback_body(
         body.insert("dlqId".into(), json!(d));
     }
     Value::Object(body)
+}
+
+fn strip_headers(headers: &mut Map<String, Value>, drop: &[&str]) {
+    let keys: Vec<String> = headers
+        .keys()
+        .filter(|k| drop.iter().any(|d| k.eq_ignore_ascii_case(d)))
+        .cloned()
+        .collect();
+    for key in keys {
+        headers.remove(&key);
+    }
+}
+
+fn set_header(headers: &mut Map<String, Value>, name: &str, value: &str) {
+    let keys: Vec<String> = headers
+        .keys()
+        .filter(|k| k.eq_ignore_ascii_case(name))
+        .cloned()
+        .collect();
+    for key in keys {
+        headers.remove(&key);
+    }
+    headers.insert(name.to_string(), json!([value]));
 }
 
 fn sort_object_keys_byte_order(v: Value) -> Value {
@@ -155,18 +213,57 @@ pub fn build_callback_row(
     response: &Option<DeliveryResponse>,
     dlq_id: Option<&str>,
 ) -> MessageRow {
-    let now = now_ms();
     let payload = build_callback_body(row, response, dlq_id).to_string();
+    callback_row_from_payload(row, kind, url, opts, payload)
+}
+
+/// Workflow failure callbacks carry the run id and the run's initial request body so the
+/// SDK can rebuild the workflow context when the failure function runs.
+pub fn build_workflow_failure_callback_row(
+    row: &MessageRow,
+    url: &str,
+    opts: Option<&Value>,
+    response: &Option<DeliveryResponse>,
+    dlq_id: Option<&str>,
+    workflow_run_id: &str,
+    initial_body: Option<&[u8]>,
+) -> MessageRow {
+    let redact = row.redact_fields.clone().unwrap_or(Value::Null);
+    let redact_body = redact
+        .get("body")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let payload = callback_body_with_context(
+        row,
+        response,
+        dlq_id,
+        &redact,
+        source_body_value(initial_body, redact_body),
+        Some(workflow_run_id),
+    )
+    .to_string();
+    let mut cb = callback_row_from_payload(row, "failure_callback", url, opts, payload);
+    if let Some(map) = cb.headers.as_object_mut() {
+        set_header(map, "Upstash-Workflow-RunId", workflow_run_id);
+        set_header(map, "Upstash-Workflow-Is-Failure", "true");
+    }
+    cb
+}
+
+fn callback_row_from_payload(
+    row: &MessageRow,
+    kind: &str,
+    url: &str,
+    opts: Option<&Value>,
+    payload: String,
+) -> MessageRow {
+    let now = now_ms();
     let mut headers = opts
         .and_then(|o| o.get("forwardHeaders"))
         .and_then(|f| f.as_object())
         .cloned()
         .unwrap_or_default();
-    for name in headers.keys().cloned().collect::<Vec<_>>() {
-        if name.eq_ignore_ascii_case("content-type") {
-            headers.remove(&name);
-        }
-    }
+    strip_headers(&mut headers, &CALLBACK_DROP_HEADERS);
     headers.insert("Content-Type".into(), json!(["application/json"]));
     MessageRow {
         id: ids::new_message_id(),

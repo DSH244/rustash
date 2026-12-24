@@ -1,17 +1,12 @@
 //! Low-level HTTP/1.1 delivery client plus a per-authority keep-alive pool.
 //!
-//! The client is hand-written for two reasons: keep-alive reuse across deliveries (a
-//! per-delivery connection cost a handshake per message) and exact control over the bytes
-//! on the socket. The head is emitted as `host` and `connection: keep-alive` first, then
-//! caller-set headers with their stored name CASING verbatim (`Content-Type`,
-//! `Upstash-Signature`, `User-Agent`), then the framing defaults `accept: */*`,
-//! `accept-language: *`, `accept-encoding: gzip, deflate` and `content-length` last.
-//! Response header maps keep FIRST-SEEN arrival order, which is what the DLQ/event
-//! `responseHeader` rows expose.
+//! The client is hand-written for keep-alive reuse and exact control over socket bytes.
+//! The head emits `host` and `connection: keep-alive`, then caller headers with stored
+//! casing verbatim, then the framing defaults and `content-length` last. Response header
+//! maps keep FIRST-SEEN arrival order for the DLQ/event `responseHeader` rows.
 //!
-//! Connection reuse: the request advertises `connection: keep-alive`, so a socket the peer
-//! kept open is reusable. Sockets are pooled per
-//! (scheme, host, port) and only put back when the response was fully framed
+//! Connection reuse: sockets are pooled per (scheme, host, port) and only put back when
+//! the response was fully framed
 //! (content-length / chunked / 204 / 304), carried no `connection: close`, and left no
 //! unread bytes in the read buffer. A pooled socket that turns out to be dead is
 //! replaced by a single fresh connection: the retry happens only on a socket taken
@@ -295,7 +290,11 @@ fn build_request(
     out.extend_from_slice(format!("{} {} HTTP/1.1\r\n", method, target).as_bytes());
     out.extend_from_slice(format!("host: {}\r\n", authority).as_bytes());
     out.extend_from_slice(b"connection: keep-alive\r\n");
+    let framing = ["host", "connection", "content-length", "transfer-encoding"];
     for (name, value) in headers {
+        if framing.iter().any(|h| name.eq_ignore_ascii_case(h)) {
+            continue;
+        }
         out.extend_from_slice(format!("{}: {}\r\n", name, value).as_bytes());
     }
     out.extend_from_slice(

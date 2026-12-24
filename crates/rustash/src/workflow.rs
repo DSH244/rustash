@@ -2,7 +2,7 @@
 //! step/run history, waiter registration/resolution, run cancellation and the waiter
 //! timeout sweep.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::ids;
@@ -27,6 +27,21 @@ pub fn forwarded_header(headers: &Value, name: &str) -> Option<String> {
 /// The run id carrying a workflow message, if any.
 pub fn workflow_run_id_of(headers: &Value) -> Option<String> {
     forwarded_header(headers, "upstash-workflow-runid")
+}
+
+/// The raw initial request body for a run: the first recorded step (the INIT publish).
+pub fn initial_payload_for_run(
+    conn: &Connection,
+    tenant_id: &str,
+    run_id: &str,
+) -> rusqlite::Result<Option<Vec<u8>>> {
+    conn.query_row(
+        "SELECT body FROM workflow_steps WHERE tenant_id = ?1 AND workflow_run_id = ?2 ORDER BY id ASC LIMIT 1",
+        params![tenant_id, run_id],
+        |r| r.get::<_, Option<Vec<u8>>>(0),
+    )
+    .optional()
+    .map(Option::flatten)
 }
 
 /// `recordWorkflowRunStart`: RUN_STARTED on first sight; never overwrites (a later
