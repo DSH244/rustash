@@ -301,6 +301,28 @@ impl TestApp {
         )
         .unwrap()
     }
+
+    fn dlq_id(&self, kind: &str, url: &str) -> String {
+        let conn = self.db.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT dlq_id FROM dlq_messages WHERE kind = ?1 AND url = ?2",
+            rusqlite::params![kind, url],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    async fn get_json(&self, path: &str) -> Value {
+        let resp = self
+            .client
+            .get(format!("{}{}", self.base, path))
+            .bearer_auth(TOKEN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200, "GET {}", path);
+        resp.json().await.unwrap()
+    }
 }
 
 async fn wait_until(what: &str, timeout_ms: u64, mut f: impl FnMut() -> bool) {
@@ -784,4 +806,80 @@ async fn lazy_fetch_exemption_and_redaction() {
     assert_eq!(payload["workflowRunId"], json!("wfr_redact"));
     let want = format!("REDACTED:{}", rustash::ids::sha256_hex(initial));
     assert_eq!(decode_source_body(&payload), want.as_bytes());
+}
+
+// ---------------------------------------------------------------------------
+// 6. A failure callback that exhausts must not overwrite the run's source dlq_id.
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn failure_callback_exhaust_does_not_overwrite_run_dlq_id() {
+    let app = TestApp::start().await;
+    let sink = Sink::start().await;
+    let init_url = sink.url("/init-dlq");
+    let step_url = sink.url("/step-dlq");
+    let cb_url = sink.url("/cb-dlq");
+    sink.respond("/step-dlq", 500, &[], r#"{"message":"step failed"}"#);
+    for _ in 0..3 {
+        sink.respond("/cb-dlq", 500, &[], r#"{"message":"callback failed"}"#);
+    }
+
+    let run_id = "wfr_dlqid_keep";
+    app.publish(
+        &init_url,
+        r#"{"run":"dlqid"}"#,
+        &[
+            ("Upstash-Workflow-RunId", run_id),
+            ("Upstash-Workflow-Init", "true"),
+        ],
+    )
+    .await;
+    wait_until("init delivered", 5_000, || hits(&sink, "/init-dlq") == 1).await;
+
+    app.publish(
+        &step_url,
+        r#"{"stepId":1,"stepName":"s","stepType":"Run"}"#,
+        &[
+            ("Upstash-Workflow-RunId", run_id),
+            ("Upstash-Workflow-Init", "false"),
+            ("Upstash-Retries", "0"),
+            ("Upstash-Failure-Callback", cb_url.as_str()),
+            ("Upstash-Failure-Callback-Retries", "0"),
+            SDK_FORWARD_HEADERS[0],
+            SDK_FORWARD_HEADERS[1],
+        ],
+    )
+    .await;
+
+    // The step exhausts into the DLQ and enqueues the failure callback; the callback
+    // itself keeps failing and exhausts into a second DLQ row.
+    wait_until("source step in DLQ", 8_000, || {
+        app.dlq_count("message", &step_url) == 1
+    })
+    .await;
+    wait_until("failure callback in DLQ", 8_000, || {
+        app.dlq_count("failure_callback", &cb_url) == 1
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    assert_eq!(app.dlq_count("message", &step_url), 1);
+    assert_eq!(app.dlq_count("failure_callback", &cb_url), 1);
+    let step_dlq_id = app.dlq_id("message", &step_url);
+    let callback_dlq_id = app.dlq_id("failure_callback", &cb_url);
+    assert_ne!(step_dlq_id, callback_dlq_id);
+
+    let logs = app
+        .get_json(&format!("/v2/workflows/logs?workflowRunId={}", run_id))
+        .await;
+    let runs = logs["runs"].as_array().expect("runs array");
+    assert_eq!(runs.len(), 1, "one workflow run row");
+    let run = &runs[0];
+    assert_eq!(run["workflowState"], json!("RUN_FAILED"));
+    assert_eq!(
+        run["dlqId"],
+        json!(step_dlq_id),
+        "run dlqId must stay on the source step's DLQ row"
+    );
+    assert_ne!(run["dlqId"], json!(callback_dlq_id));
 }

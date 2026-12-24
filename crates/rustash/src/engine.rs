@@ -619,16 +619,20 @@ impl Engine {
                 );
             }
         }
-        // A step of a workflow run exhausting its retries fails the whole run.
-        if let Some(run_id) = crate::workflow::workflow_run_id_of(&row.headers) {
-            let conn = self.db.conn.lock().unwrap();
-            let _ = crate::workflow::set_run_state(
-                &conn,
-                &row.tenant_id,
-                &run_id,
-                "RUN_FAILED",
-                Some(&dlq_id),
-            );
+        // A step of a workflow run exhausting its retries fails the whole run. Failure
+        // callbacks carry the run id too; their own exhaustion must not overwrite the
+        // run's dlq_id, which points at the source step's DLQ row.
+        if row.kind != "failure_callback" {
+            if let Some(run_id) = crate::workflow::workflow_run_id_of(&row.headers) {
+                let conn = self.db.conn.lock().unwrap();
+                let _ = crate::workflow::set_run_state(
+                    &conn,
+                    &row.tenant_id,
+                    &run_id,
+                    "RUN_FAILED",
+                    Some(&dlq_id),
+                );
+            }
         }
     }
 

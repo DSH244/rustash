@@ -38,6 +38,8 @@ pub fn record_delivery_succeeded() {
     DELIVERIES_SUCCEEDED.fetch_add(1, Ordering::Relaxed);
 }
 
+// Attempt-level counters: retried/failed increment once per delivery attempt even when
+// the lease fence is lost; succeeded is gated by `complete_delivery` ownership.
 pub fn record_delivery_retried() {
     DELIVERIES_RETRIED.fetch_add(1, Ordering::Relaxed);
 }
