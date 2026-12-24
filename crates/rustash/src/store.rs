@@ -545,7 +545,11 @@ pub fn row_to_dlq(row: &Row<'_>) -> rusqlite::Result<DlqRow> {
 
 /// requeueDlqRow: re-inject as a fresh pending message (retried=0, no dedupe) and delete
 /// the DLQ row atomically. Returns the new messageId.
-pub fn requeue_dlq_row(conn: &mut Connection, row: &DlqRow) -> rusqlite::Result<String> {
+pub fn requeue_dlq_row(
+    conn: &mut Connection,
+    row: &DlqRow,
+    not_before: Option<i64>,
+) -> rusqlite::Result<String> {
     let now = now_ms();
     let fresh = MessageRow {
         id: ids::new_message_id(),
@@ -567,7 +571,7 @@ pub fn requeue_dlq_row(conn: &mut Connection, row: &DlqRow) -> rusqlite::Result<
         max_retries: row.max_retries,
         retry_delay_expr: row.retry_delay_expr.clone(),
         timeout_ms: row.timeout_ms,
-        not_before: now,
+        not_before: not_before.unwrap_or(now),
         flow_control_key: row.flow_control_key.clone(),
         fc_parallelism: row.fc_parallelism,
         fc_rate: row.fc_rate,
@@ -814,7 +818,7 @@ mod tests {
                 .unwrap();
             stmt.query_row(params![dlq_id], row_to_dlq).unwrap()
         };
-        let new_id = requeue_dlq_row(&mut conn, &d).unwrap();
+        let new_id = requeue_dlq_row(&mut conn, &d, None).unwrap();
         assert!(new_id.starts_with("msg_"));
         assert_ne!(new_id, row.id);
         let fresh = select_message_by_id(&conn, "t1", &new_id).unwrap().unwrap();

@@ -1229,10 +1229,10 @@
         "path": "/v2/dlq?count=10"
       },
       "response": {
-        "body": "{\"messages\":[{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[]}]}",
+        "body": "{\"messages\":[{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}]}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "536",
+          "content-length": "681",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1253,10 +1253,10 @@
         "path": "/v2/dlq/<dlq#1>"
       },
       "response": {
-        "body": "{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[]}",
+        "body": "{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "521",
+          "content-length": "666",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1301,10 +1301,10 @@
         "path": "/v2/dlq?count=10"
       },
       "response": {
-        "body": "{\"messages\":[{\"dlqId\":\"<dlq#2>\",\"messageId\":\"<msg#15>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[]}]}",
+        "body": "{\"messages\":[{\"dlqId\":\"<dlq#2>\",\"messageId\":\"<msg#15>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#15>\"}]}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "536",
+          "content-length": "681",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"

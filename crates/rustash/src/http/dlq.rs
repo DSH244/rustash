@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::model::DlqRow;
 use crate::store::{dlq_cols, requeue_dlq_row, row_to_dlq};
+use crate::time::now_ms;
 
 use super::auth::Authed;
 use super::error::{ApiResult, AppError};
@@ -29,6 +30,26 @@ pub(super) struct DlqQuery {
     schedule_id: Option<String>,
     #[serde(rename = "queueName")]
     queue_name: Option<String>,
+    kind: Option<String>,
+    #[serde(rename = "sourceMessageId")]
+    source_message_id: Option<String>,
+    #[serde(rename = "responseStatus")]
+    response_status: Option<String>,
+    #[serde(rename = "fromDlqCreatedAt")]
+    from_dlq_created_at: Option<String>,
+    #[serde(rename = "toDlqCreatedAt")]
+    to_dlq_created_at: Option<String>,
+}
+
+fn add_cond(
+    sql: &mut String,
+    args: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
+    cond: &str,
+    val: Box<dyn rusqlite::types::ToSql>,
+) {
+    let idx = args.len() + 1;
+    sql.push_str(&format!(" AND {} ?{}", cond, idx));
+    args.push(val);
 }
 
 fn load_dlq(conn: &rusqlite::Connection, tenant_id: &str, dlq_id: &str) -> ApiResult<DlqRow> {
@@ -56,33 +77,59 @@ pub(super) async fn list_dlq(
         dlq_cols()
     ));
     let mut args: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(tenant.id.clone())];
-    let mut idx = 2usize;
     for (col, val) in [
         ("url", q.url),
         ("schedule_id", q.schedule_id),
         ("queue_name", q.queue_name),
+        ("kind", q.kind),
     ] {
         if let Some(v) = val {
-            sql.push_str(&format!(" AND {} = ?{}", col, idx));
-            args.push(Box::new(v));
-            idx += 1;
+            add_cond(&mut sql, &mut args, &format!("{} =", col), Box::new(v));
         }
+    }
+    if let Some(status) = q
+        .response_status
+        .as_deref()
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        add_cond(&mut sql, &mut args, "response_status =", Box::new(status));
+    }
+    if let Some(ms) = q
+        .from_dlq_created_at
+        .as_deref()
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        add_cond(&mut sql, &mut args, "dlq_created_at >=", Box::new(ms));
+    }
+    if let Some(ms) = q
+        .to_dlq_created_at
+        .as_deref()
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        add_cond(&mut sql, &mut args, "dlq_created_at <=", Box::new(ms));
+    }
+    if let Some(source_id) = q.source_message_id {
+        let idx = args.len() + 1;
+        sql.push_str(&format!(
+            " AND (CASE WHEN kind = 'failure_callback' THEN COALESCE(CASE WHEN json_valid(CAST(body AS TEXT)) THEN json_extract(CAST(body AS TEXT), '$.sourceMessageId') END, message_id) ELSE message_id END) = ?{}",
+            idx
+        ));
+        args.push(Box::new(source_id));
     }
     if let Some(cursor) = &q.cursor {
         if let Some((ms, id)) = decode_cursor(cursor) {
+            let idx = args.len() + 1;
             sql.push_str(&format!(
-                " AND (dlq_created_at < ?{} OR (dlq_created_at = ?{} AND dlq_id < ?{}))",
-                idx,
-                idx + 1,
-                idx + 2
+                " AND (dlq_created_at < ?{i} OR (dlq_created_at = ?{j} AND dlq_id < ?{k}))",
+                i = idx,
+                j = idx + 1,
+                k = idx + 2
             ));
             args.push(Box::new(ms));
             args.push(Box::new(ms));
             args.push(Box::new(id));
-            idx += 3;
         }
     }
-    let _ = idx;
     sql.push_str(" ORDER BY dlq_created_at DESC, dlq_id DESC LIMIT ?NEXT");
     args.push(Box::new(limit + 1));
     let sql = sql.replace("?NEXT", &format!("?{}", args.len()));
@@ -132,7 +179,7 @@ pub(super) async fn delete_dlq(
     Ok(empty_chunked(StatusCode::OK))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, Default)]
 struct DlqIdsFilter {
     #[serde(rename = "dlqIds")]
     dlq_ids: Option<Vec<String>>,
@@ -143,8 +190,7 @@ pub(super) async fn bulk_delete_dlq(
     Authed(tenant): Authed,
     body: Bytes,
 ) -> ApiResult<Json<Value>> {
-    let filter: DlqIdsFilter =
-        serde_json::from_slice(&body).unwrap_or(DlqIdsFilter { dlq_ids: None });
+    let filter: DlqIdsFilter = serde_json::from_slice(&body).unwrap_or_default();
     let conn = state.db.conn.lock().unwrap();
     let deleted = match filter.dlq_ids.filter(|v| !v.is_empty()) {
         Some(ids) => {
@@ -179,7 +225,7 @@ pub(super) async fn retry_dlq(
     let message_id = {
         let mut conn = state.db.conn.lock().unwrap();
         let row = load_dlq(&conn, &tenant.id, &id)?;
-        requeue_dlq_row(&mut conn, &row)?
+        requeue_dlq_row(&mut conn, &row, None)?
     };
     state.engine.notify_dirty();
     Ok((
@@ -188,37 +234,95 @@ pub(super) async fn retry_dlq(
     ))
 }
 
+#[derive(serde::Deserialize, Default)]
+struct RetryFilter {
+    kind: Option<String>,
+    url: Option<String>,
+    #[serde(rename = "responseStatus")]
+    response_status: Option<i64>,
+    #[serde(rename = "fromDlqCreatedAt")]
+    from_dlq_created_at: Option<i64>,
+    #[serde(rename = "toDlqCreatedAt")]
+    to_dlq_created_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize, Default)]
+struct BulkRetryRequest {
+    #[serde(rename = "dlqIds")]
+    dlq_ids: Option<Vec<String>>,
+    filter: Option<RetryFilter>,
+    #[serde(rename = "maxCount")]
+    max_count: Option<i64>,
+    #[serde(rename = "ratePerSecond")]
+    rate_per_second: Option<i64>,
+}
+
 pub(super) async fn bulk_retry_dlq(
     State(state): State<AppState>,
     Authed(tenant): Authed,
     body: Bytes,
 ) -> ApiResult<Json<Value>> {
-    let filter: DlqIdsFilter =
-        serde_json::from_slice(&body).unwrap_or(DlqIdsFilter { dlq_ids: None });
+    let req: BulkRetryRequest = serde_json::from_slice(&body).unwrap_or_default();
+    let ids: Vec<String> = req.dlq_ids.unwrap_or_default();
+    let explicit_ids = !ids.is_empty();
+    let filter = req.filter.unwrap_or_default();
+    let mut sql = String::from(&format!(
+        "SELECT {} FROM dlq_messages WHERE tenant_id = ?1",
+        dlq_cols()
+    ));
+    let mut args: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(tenant.id.clone())];
+    if explicit_ids {
+        let first = args.len() + 1;
+        let marks = (0..ids.len())
+            .map(|i| format!("?{}", first + i))
+            .collect::<Vec<_>>()
+            .join(",");
+        sql.push_str(&format!(" AND dlq_id IN ({})", marks));
+        for id in ids {
+            args.push(Box::new(id));
+        }
+    }
+    let kind = if filter.kind.is_some() {
+        filter.kind
+    } else if explicit_ids {
+        None
+    } else {
+        Some("message".to_string())
+    };
+    if let Some(k) = kind {
+        add_cond(&mut sql, &mut args, "kind =", Box::new(k));
+    }
+    if let Some(url) = filter.url {
+        add_cond(&mut sql, &mut args, "url =", Box::new(url));
+    }
+    if let Some(status) = filter.response_status {
+        add_cond(&mut sql, &mut args, "response_status =", Box::new(status));
+    }
+    if let Some(ms) = filter.from_dlq_created_at {
+        add_cond(&mut sql, &mut args, "dlq_created_at >=", Box::new(ms));
+    }
+    if let Some(ms) = filter.to_dlq_created_at {
+        add_cond(&mut sql, &mut args, "dlq_created_at <=", Box::new(ms));
+    }
+    let limit = req.max_count.filter(|n| *n > 0).unwrap_or(1000);
+    let limit_idx = args.len() + 1;
+    sql.push_str(&format!(" ORDER BY rowid LIMIT ?{}", limit_idx));
+    args.push(Box::new(limit));
     let mut conn = state.db.conn.lock().unwrap();
-    let rows: Vec<DlqRow> = {
-        let sql = format!(
-            "SELECT {} FROM dlq_messages WHERE tenant_id = ?1 ORDER BY rowid",
-            dlq_cols()
-        );
+    let selected: Vec<DlqRow> = {
         let mut stmt = conn.prepare(&sql).map_err(|_| AppError::internal())?;
+        let refs: Vec<&dyn rusqlite::types::ToSql> = args.iter().map(|a| a.as_ref()).collect();
         let rows = stmt
-            .query_map([&tenant.id], row_to_dlq)
-            .map_err(|_| AppError::internal())?
-            .filter_map(|x| x.ok())
-            .collect();
-        rows
+            .query_map(refs.as_slice(), row_to_dlq)
+            .map_err(|_| AppError::internal())?;
+        rows.filter_map(|x| x.ok()).collect()
     };
-    let selected: Vec<DlqRow> = match filter.dlq_ids.filter(|v| !v.is_empty()) {
-        Some(ids) => rows
-            .into_iter()
-            .filter(|r| ids.contains(&r.dlq_id))
-            .collect(),
-        None => rows,
-    };
+    let rate = req.rate_per_second.filter(|n| *n > 0);
+    let base = now_ms();
     let mut ids_out = Vec::new();
-    for row in selected {
-        ids_out.push(requeue_dlq_row(&mut conn, &row)?);
+    for (i, row) in selected.into_iter().enumerate() {
+        let not_before = rate.map(|r| base + (i as i64 * 1000) / r);
+        ids_out.push(requeue_dlq_row(&mut conn, &row, not_before)?);
     }
     drop(conn);
     state.engine.notify_dirty();
