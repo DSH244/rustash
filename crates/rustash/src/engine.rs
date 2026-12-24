@@ -559,16 +559,54 @@ impl Engine {
             },
         );
         if let Some(fc_url) = &row.failure_callback_url {
-            let cb = build_callback_row(
-                row,
-                "failure_callback",
-                fc_url,
-                row.failure_callback_opts.as_ref(),
-                resp,
-                Some(&dlq_id),
-            );
             let conn = self.db.conn.lock().unwrap();
-            let _ = crate::store::insert_message(&conn, &cb);
+            let run_id = crate::workflow::workflow_run_id_of(&row.headers);
+            let cb = if let Some(run_id) = &run_id {
+                let initial =
+                    crate::workflow::initial_payload_for_run(&conn, &row.tenant_id, run_id)
+                        .ok()
+                        .flatten()
+                        .or_else(|| {
+                            let is_init = crate::workflow::forwarded_header(
+                                &row.headers,
+                                "upstash-workflow-init",
+                            )
+                            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+                            let is_step = row.body.as_deref().is_some_and(|body| {
+                                serde_json::from_slice::<serde_json::Value>(body)
+                                    .ok()
+                                    .and_then(|v| v.as_object().map(|m| m.contains_key("stepId")))
+                                    .unwrap_or(false)
+                            });
+                            (is_init || !is_step).then(|| row.body.clone()).flatten()
+                        });
+                crate::callback::build_workflow_failure_callback_row(
+                    row,
+                    fc_url,
+                    row.failure_callback_opts.as_ref(),
+                    resp,
+                    Some(&dlq_id),
+                    run_id,
+                    initial.as_deref(),
+                )
+            } else {
+                build_callback_row(
+                    row,
+                    "failure_callback",
+                    fc_url,
+                    row.failure_callback_opts.as_ref(),
+                    resp,
+                    Some(&dlq_id),
+                )
+            };
+            if let Err(e) = crate::store::insert_message(&conn, &cb) {
+                tracing::warn!(
+                    message_id = %row.id,
+                    run_id = ?run_id,
+                    error = %e,
+                    "failed to enqueue failure callback"
+                );
+            }
         }
         // A step of a workflow run exhausting its retries fails the whole run.
         if let Some(run_id) = crate::workflow::workflow_run_id_of(&row.headers) {
