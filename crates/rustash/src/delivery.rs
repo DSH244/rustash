@@ -74,7 +74,11 @@ pub async fn attempt(
     headers.push(("Upstash-Signature".into(), signature));
     headers.push(("Upstash-Message-Id".into(), row.id.clone()));
     headers.push(("Upstash-Retried".into(), row.retried.to_string()));
+    headers.push(("Upstash-Retries".into(), row.max_retries.to_string()));
     headers.push(("Upstash-Region".into(), config.region.clone()));
+    if !row.labels.is_empty() {
+        headers.push(("Upstash-Label".into(), row.labels.join(",")));
+    }
     if let Some(sid) = &row.schedule_id {
         headers.push(("Upstash-Schedule-Id".into(), sid.clone()));
     }

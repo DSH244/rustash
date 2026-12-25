@@ -6,11 +6,11 @@ use serde_json::{json, Map, Value};
 
 use crate::cron::{compute_next_run_ms, ParsedCron};
 use crate::ids;
-use crate::model::{body_to_text, MessageRow};
+use crate::model::{body_to_text, EventExtras, MessageRow};
 #[cfg(test)]
 use crate::ssrf::create_policy;
 use crate::ssrf::validate_destination_url;
-use crate::store::insert_message;
+use crate::store::{append_event, insert_message};
 
 #[derive(Debug, Clone)]
 pub struct ScheduleRow {
@@ -93,8 +93,7 @@ pub fn row_to_schedule(r: &rusqlite::Row<'_>) -> rusqlite::Result<ScheduleRow> {
     })
 }
 
-/// `toScheduleResponse`: exact key order and undefined-omission rules.
-pub fn to_schedule_json(row: &ScheduleRow) -> Value {
+fn schedule_json_inner(row: &ScheduleRow, conn: Option<&Connection>) -> Value {
     let cron = match &row.tz {
         Some(tz) => format!("CRON_TZ={} {}", tz, row.cron_expr),
         None => row.cron_expr.clone(),
@@ -122,13 +121,50 @@ pub fn to_schedule_json(row: &ScheduleRow) -> Value {
     if let Some(q) = &row.queue_name {
         m.insert("queueName".into(), json!(q));
     }
+    if let Some(fc) = &row.flow_control_key {
+        m.insert("flowControlKey".into(), json!(fc));
+        if let Some(p) = row.fc_period_secs {
+            m.insert("period".into(), json!(p));
+        }
+    }
+    m.insert("parallelism".into(), json!(row.fc_parallelism.unwrap_or(0)));
+    if let Some(first) = row.labels.first() {
+        m.insert("label".into(), json!(first));
+        m.insert("labels".into(), json!(&row.labels));
+    }
     m.insert("isPaused".into(), json!(row.is_paused));
     if let Some(t) = row.last_run_at {
         m.insert("lastScheduleTime".into(), json!(t));
     }
     m.insert("nextScheduleTime".into(), json!(row.next_run_at));
-    m.insert("lastScheduleStates".into(), json!(&row.last_message_ids));
+    if !row.last_message_ids.is_empty() {
+        let mut states = Map::new();
+        for id in &row.last_message_ids {
+            let st = conn
+                .and_then(|c| {
+                    c.query_row(
+                        "SELECT state FROM message_events WHERE tenant_id = ?1 AND message_id = ?2 ORDER BY time DESC, id DESC LIMIT 1",
+                        params![row.tenant_id, id],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .ok()
+                })
+                .unwrap_or_else(|| "CREATED".to_string());
+            states.insert(id.clone(), json!(st));
+        }
+        m.insert("lastScheduleStates".into(), Value::Object(states));
+    }
     Value::Object(m)
+}
+
+/// `toScheduleResponse`: exact key order and undefined-omission rules.
+pub fn to_schedule_json(row: &ScheduleRow) -> Value {
+    schedule_json_inner(row, None)
+}
+
+/// `toScheduleResponse` hydrated with each last message's latest event state.
+pub fn to_schedule_json_with_conn(conn: &Connection, row: &ScheduleRow) -> Value {
+    schedule_json_inner(row, Some(conn))
 }
 
 /// `initialNextRun`: next firing strictly after `from_ms`.
@@ -294,6 +330,18 @@ fn fire_schedule(
         for dest in &destinations {
             let msg = schedule_message(row, dest, now);
             insert_message(conn, &msg).map_err(|e| e.to_string())?;
+            if let Err(e) = append_event(
+                conn,
+                &msg,
+                "CREATED",
+                &EventExtras {
+                    next_delivery_time: Some(msg.not_before),
+                    ..Default::default()
+                },
+                32 * 1024,
+            ) {
+                tracing::warn!(message_id = %msg.id, error = %e, "could not append schedule CREATED event");
+            }
             ids.push(msg.id);
         }
         Ok(ids)

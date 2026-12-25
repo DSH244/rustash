@@ -144,8 +144,8 @@ impl Engine {
                     let conn = self.db.conn.lock().unwrap();
                     conn.query_row(
                         "SELECT
-                             COALESCE(SUM(state='pending' AND not_before <= ?2), 0),
-                             COALESCE(SUM(state='pending' AND not_before >  ?2), 0),
+                             COALESCE(SUM(state='pending' AND not_before <= ?1), 0),
+                             COALESCE(SUM(state='pending' AND not_before >  ?1), 0),
                              COALESCE(SUM(state='leased'), 0)
                          FROM messages",
                         rusqlite::params![now_ms()],

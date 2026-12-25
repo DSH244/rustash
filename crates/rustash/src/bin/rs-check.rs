@@ -76,7 +76,11 @@ async fn paginate(
         }
         let page: Value =
             serde_json::from_str(&body).map_err(|e| format!("{path}: invalid JSON: {e}"))?;
-        if let Some(items) = page.get(field).and_then(Value::as_array) {
+        if let Some(items) = page
+            .get(field)
+            .or_else(|| page.get("logs"))
+            .and_then(Value::as_array)
+        {
             out.extend(items.iter().cloned());
         }
         cursor = page
@@ -359,7 +363,7 @@ async fn main() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    let events = match paginate(&client, &base, &token, "/v2/logs", "logs").await {
+    let events = match paginate(&client, &base, &token, "/v2/events", "events").await {
         Ok(v) => v,
         Err(e) => {
             eprintln!("检查失败: {e}");

@@ -167,7 +167,7 @@ pub(super) async fn list_schedules(
         .query_map([&tenant.id], crate::schedule::row_to_schedule)
         .map_err(|_| AppError::internal())?
         .filter_map(|x| x.ok())
-        .map(|r| crate::schedule::to_schedule_json(&r))
+        .map(|r| crate::schedule::to_schedule_json_with_conn(&conn, &r))
         .collect();
     Ok(Json(Value::Array(rows)))
 }
@@ -212,9 +212,10 @@ pub(super) async fn schedules_dispatch(
     if method == Method::GET {
         let id = prefix::resource_tail(&uri, &[SCHEDULES, SCHEDULES], Tail::PathOnly);
         let conn = state.db.conn.lock().unwrap();
-        return Ok(Json(crate::schedule::to_schedule_json(&owned_schedule(
-            &conn, &tenant.id, &id,
-        )?))
+        return Ok(Json(crate::schedule::to_schedule_json_with_conn(
+            &conn,
+            &owned_schedule(&conn, &tenant.id, &id)?,
+        ))
         .into_response());
     }
     if method == Method::DELETE {

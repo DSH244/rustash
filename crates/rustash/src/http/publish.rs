@@ -15,9 +15,9 @@ use serde_json::Value;
 
 use crate::flow;
 use crate::headers::MessageSpec;
-use crate::model::publish_item_json;
+use crate::model::{publish_item_json, EventExtras};
 use crate::ssrf::validate_destination_url;
-use crate::store::{create_message, dedupe_key_for, spec_to_row};
+use crate::store::{append_event, create_message, dedupe_key_for, spec_to_row};
 use crate::tenant::Tenant;
 use crate::time::now_ms;
 use crate::workflow;
@@ -25,8 +25,8 @@ use crate::workflow;
 use super::auth::Authed;
 use super::error::{ApiResult, AppError};
 use super::ingest::{
-    caller_ip, check_payload_limit, envelope, is_url, legacy_destination, GateOrder, HEADERS_ONLY,
-    QUERY_CONFIG,
+    caller_ip, check_payload_limit, envelope, has_scheme, is_url, legacy_destination, GateOrder,
+    HEADERS_ONLY, QUERY_CONFIG,
 };
 use super::prefix::{self, Tail, ENQUEUE, PUBLISH, QUEUE};
 use super::queues::ensure_queue;
@@ -38,24 +38,14 @@ pub(super) struct PublishResult {
     deduplicated: bool,
 }
 
-/// publishToDestination: MAX_BODY_BYTES gate → resolve destination (URL or group
-/// fan-out) → SSRF check each → dedupe-aware insert per endpoint.
-pub(super) async fn publish_to_destination(
+pub(super) type ResolvedEndpoint = (String, Option<String>, Option<String>);
+
+pub(super) fn resolve_and_validate_endpoints(
     state: &AppState,
     tenant: &Tenant,
     destination: &str,
-    body: Option<Vec<u8>>,
-    spec: &MessageSpec,
-    queue_name_override: Option<String>,
-    caller: Option<String>,
-) -> ApiResult<Vec<PublishResult>> {
-    if let Some(b) = &body {
-        if !b.is_empty() {
-            check_payload_limit(b.len(), state.config.max_body_bytes)?;
-        }
-    }
-    // resolveDestination
-    let endpoints: Vec<(String, Option<String>, Option<String>)> = if is_url(destination) {
+) -> ApiResult<Vec<ResolvedEndpoint>> {
+    let endpoints: Vec<ResolvedEndpoint> = if is_url(destination) || has_scheme(destination) {
         vec![(destination.to_string(), None, None)]
     } else {
         let group_id: Option<String> = {
@@ -100,11 +90,30 @@ pub(super) async fn publish_to_destination(
             .map(|(u, name)| (u, Some(destination.to_string()), name))
             .collect()
     };
-
-    // Single source of truth: the engine's startup-built policy, shared with delivery
-    // and the schedule fire path. Building a fresh one here would let the two paths
-    // drift apart on a config change.
     let policy = state.engine.ssrf_policy();
+    for (url, _, _) in &endpoints {
+        validate_destination_url(policy, url)?;
+    }
+    Ok(endpoints)
+}
+
+/// publishToDestination: MAX_BODY_BYTES gate → resolve destination (URL or group
+/// fan-out) → SSRF check each → dedupe-aware insert per endpoint.
+pub(super) async fn publish_to_destination(
+    state: &AppState,
+    tenant: &Tenant,
+    destination: &str,
+    body: Option<Vec<u8>>,
+    spec: &MessageSpec,
+    queue_name_override: Option<String>,
+    caller: Option<String>,
+) -> ApiResult<Vec<PublishResult>> {
+    if let Some(b) = &body {
+        if !b.is_empty() {
+            check_payload_limit(b.len(), state.config.max_body_bytes)?;
+        }
+    }
+    let endpoints = resolve_and_validate_endpoints(state, tenant, destination)?;
 
     // Every publish carrying an fc spec refreshes its key config (pinned dimensions keep
     // the stored values; a changed rate restarts the bucket).
@@ -156,8 +165,6 @@ pub(super) async fn publish_to_destination(
 
     let mut results = Vec::new();
     for (url, topic_name, endpoint_name) in endpoints {
-        // ingest SSRF structural check
-        validate_destination_url(policy, &url)?;
         let mut row = spec_to_row(&tenant.id, &url, body.clone(), spec, now_ms());
         row.topic_name = topic_name.clone();
         row.endpoint_name = endpoint_name.clone();
@@ -173,6 +180,25 @@ pub(super) async fn publish_to_destination(
             key.as_deref(),
             state.config.dedupe_window_secs,
         )?;
+        if !deduplicated {
+            if let Err(e) = append_event(
+                &conn,
+                &row,
+                "CREATED",
+                &EventExtras {
+                    next_delivery_time: Some(row.not_before),
+                    ..Default::default()
+                },
+                state.config.event_body_max_bytes,
+            ) {
+                tracing::warn!(
+                    message_id = %message_id,
+                    tenant_id = %tenant.id,
+                    error = %e,
+                    "could not append CREATED event"
+                );
+            }
+        }
         // Workflow steps persist beyond delivery so run history can be replayed; the run
         // itself is archived RUN_STARTED on first sight. Recording on a deduplicated
         // publish is a no-op for a genuine duplicate and restores a lost init-step row.

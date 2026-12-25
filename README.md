@@ -268,7 +268,52 @@ Options: `--window 5m|10m|1h|6h|1d|all`, `--all`, `--json`, `--url`, `--token`. 
 - **SQLite only.** No PostgreSQL mode; start from a fresh SQLite file.
 - **Body size.** Inbound bodies are capped at 10 MiB (`MAX_BODY_BYTES`); the application still owns payload budgeting.
 - **Private destinations.** `ALLOW_PRIVATE_DESTINATIONS=true` opens loopback and private delivery; keep Rustash off the public internet and use CIDR allow/block lists to narrow it.
-- **API surface.** Covers the QStash API LobeHub uses, not the full Upstash cloud control plane.
+- **API surface.** Covers the QStash API surface below, not the full Upstash cloud control plane.
+
+### QStash API compatibility (`@upstash/qstash-cli` 2.44.2)
+
+Verified side-by-side against the official Upstash QStash local dev Go binary (`@upstash/qstash-cli` `2.44.2`) with shared credentials and a local HTTP sink via `node tools/oracle-conformance/run.mjs` (**20/20 passed, 0 failed** on branch `feat/qstash-oracle-alignment`, built from `e195c66` plus alignment fixes).
+
+| # | Area | Result | Verified behaviors |
+|---|---|---|---|
+| 1 | Auth | Pass | Missing/invalid Bearer returns `401` JSON `{ "error": ... }`; `?qstash_token=` accepted |
+| 2 | Malformed JSON | Pass | `400` returned on `/v2/batch`, `/v2/queues`, `/v2/topics/{name}/endpoints`, `/v2/wait/{eventId}` |
+| 3 | Publish & wire signature | Pass | `201` `{ "messageId": ... }`; HS256 `Upstash-Signature` JWT claims match (padded base64url `body` hash); `Upstash-Message-Id`, `Upstash-Retried`, `Upstash-Retries`, `Upstash-Label`, `User-Agent`, forwarded headers delivered |
+| 4 | Deduplication | Pass | `Upstash-Deduplication-Id` and `Upstash-Content-Based-Deduplication` return the original `messageId` with `deduplicated: true` |
+| 5 | Retry delay expressions | Pass | Accepts `pow(2, retried) * 1000`, `max(...)`; rejects unknown variables (`n`) and bare durations (`30s`) with `400` |
+| 6 | Field redaction | Pass | `Upstash-Redact-Fields` supports `body`, `header`, and `header[Name]`; redacted as `REDACTED:<sha256>` in `GET /v2/messages/{id}`, `GET /v2/dlq`, and events while delivered unredacted on the wire |
+| 7 | Method, headers & delay | Pass | `Upstash-Method: PUT`, `Upstash-Header-Forward: true`, `Upstash-Delay: 500ms`, `Upstash-Not-Before` (unix seconds); `ftp://` rejected with `400` |
+| 8 | Delivery redirects | Pass | `302` converts to bodiless `GET`; `307` preserves `POST` and request body |
+| 9 | Callbacks | Pass | Success and failure callback JSON keys match official schema, including integer epoch-ms `notBefore`/`createdAt`, `failureCallback` on failure callbacks, and no `retried` field |
+| 10 | Non-retryable & `Retry-After` | Pass | Stops immediately only when HTTP `489` **and** `Upstash-NonRetryable-Error: true` are both present; `489` alone and `500` + header alone retry; `Retry-After` overrides backoff |
+| 11 | Batch publish | Pass | `POST /v2/batch` returns `201`; non-string `body` returns `400`; invalid later item (`ftp://`) returns `400` with no partial commit |
+| 12 | Messages | Pass | `GET /v2/messages/{id}` includes official metadata keys (`maxRetries`, `notBefore`, `callback`, `label`, `labels`, etc.); `DELETE /v2/messages/{id}` returns `202 {"cancelled":1}`; bulk `DELETE /v2/messages` returns `202 {"cancelled":N}`; `404` after delivery |
+| 13 | Queues & enqueue | Pass | `POST /v2/queues`, `GET /v2/queues/{name}`, `pause`, `resume`, `DELETE /v2/queues/{name}`, and `POST /v2/enqueue/{queue}/{url}` |
+| 14 | URL Groups (Topics) | Pass | `POST /v2/topics/{name}/endpoints` returns `201`; fan-out publish returns array; `DELETE /v2/topics/{name}/endpoints` supports removing by `name`; `DELETE /v2/topics/{name}` |
+| 15 | Schedules | Pass | `POST/GET/DELETE /v2/schedules`, `pause`/`resume`, metadata (`label`, `labels`, `flowControlKey`, `period`, `parallelism`), and `lastScheduleStates` as `{ [messageId]: state }` map (omitted before first run) |
+| 16 | Dead Letter Queue | Pass | `GET /v2/dlq` (`label`, `messageId`, and other filters), `GET /v2/dlq/{id}`, `POST /v2/dlq/retry/{id}` (`201`), `POST /v2/dlq/retry?label=...` (`cursor` + `responses`), `DELETE /v2/dlq/{id}`, and bulk `DELETE /v2/dlq` (`{"deleted":N}`) |
+| 17 | Events & Logs | Pass | Both `GET /v2/events` and `GET /v2/logs` return `{"events": [...]}` with `CREATED` -> `ACTIVE` -> `DELIVERED`, `host`/`path`, and working `label` / `url` filters |
+| 18 | Signing keys | Pass | `GET /v2/keys` and `POST /v2/keys/rotate` return `{ "current": ..., "next": ... }` |
+| 19 | Flow control | Pass | `GET /v2/flowControl` (optional `?search=`), `GET /v2/flowControl/{key}` returns `200` zeroed stats for unknown keys, `pin` without `parallelism`/`rate` returns `400`, plus `pause`/`resume`/`unpin`/`resetRate` and `GET /v2/globalParallelism` |
+| 20 | Workflows | Pass | `POST /v2/wait/{eventId}` (`400` when `url` missing), `GET /v2/waiters/{eventId}`, `POST /v2/notify/{eventId}`, `POST /v2/notify/{runId}/{eventId}` (single JSON object on match, `400` when missing), `GET /v2/workflows/runs/{runId}`, `GET /v2/workflows/logs`, `DELETE /v2/workflows/runs/{runId}`, and bulk `DELETE /v2/workflows/runs` |
+
+#### Intentional differences & Oracle dev-mode quirks
+
+- Legacy `/v1/*` mirror routes are preserved (removed in `qstash-cli` `2.44.2`).
+- `GET /v2/health` (and `/health`, `/healthz`, `/readyz`, `/metrics`) are unauthenticated for container probes (`401` in `qstash-cli` dev).
+- Destination URLs containing credentials (`http://user:pass@host`) are rejected with `400` for safety.
+- `Idempotency-Key` is accepted as an alias for `Upstash-Deduplication-Id`.
+- `Upstash-Redact-Fields` accepts plural `headers` alongside official singular `header`.
+- `Upstash-Delay` accepts bare integer seconds alongside Go durations (including `500ms`).
+- `GET /v2/dlq` and `POST /v2/dlq/retry` include additive operational fields (`kind`, `retried`, `lastError`, `dlqCreatedAt`, `sourceMessageId`, `workflowRunId`, and `messageIds`).
+- In `qstash-cli` `2.44.2` dev mode, `GET /v2/queues/{name}` always reports `lag: -2` and `POST /v2/notify` writes `workflowUrl` into `workflowRunId`; Rustash reports the real queue lag and real `workflowRunId`.
+
+#### Not implemented (out of scope)
+
+- QStash LLM/Chat proxy API (`/v2/publish/api/llm/...`).
+- Async DLQ bulk jobs (`POST /v2/dlq/bulk` and `DELETE /v2/workflows/dlq/bulk` with `actionId` tracking).
+- Per-topic default `method`, `retries`, and `forwardAllHeaders` configuration.
+- Upstash cloud control plane APIs.
 
 ---
 
@@ -278,7 +323,9 @@ Options: `--window 5m|10m|1h|6h|1d|all`, `--all`, `--json`, `--url`, `--token`. 
 git clone https://github.com/DSH244/rustash.git
 cd rustash
 cargo build --release --locked       # target/release/rustash and target/release/rs-check
-cargo test --locked                  # 129 tests
+cargo test --locked                  # 170 tests
+SKIP_BUILD=1 tools/wire-golden/run.sh --golden tools/wire-golden/fixtures/wire-golden.json
+node tools/oracle-conformance/run.mjs # requires @upstash/qstash-cli (or QSTASH_BIN)
 ./run_server.sh                      # dev: fresh temporary SQLite on :8080, token printed to stderr
 ```
 

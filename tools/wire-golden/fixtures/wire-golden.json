@@ -26,6 +26,7 @@
         "upstash-message-id": "<msg#10>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -46,6 +47,7 @@
         "upstash-message-id": "<msg#11>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash",
         "x-b": "2"
@@ -67,6 +69,7 @@
         "upstash-message-id": "<msg#12>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -87,6 +90,7 @@
         "upstash-message-id": "<msg#14>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "0",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -107,6 +111,7 @@
         "upstash-message-id": "<msg#15>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "0",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -127,6 +132,7 @@
         "upstash-message-id": "<msg#16>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -147,6 +153,7 @@
         "upstash-message-id": "<msg#17>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "upstash-topic-name": "wire-topic",
         "user-agent": "Upstash-QStash"
@@ -168,6 +175,7 @@
         "upstash-message-id": "<msg#18>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "upstash-topic-name": "wire-topic",
         "user-agent": "Upstash-QStash"
@@ -190,6 +198,7 @@
         "upstash-message-id": "<msg#19>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -211,26 +220,7 @@
         "upstash-message-id": "<msg#1>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
-        "upstash-signature": "<upstash_signature>",
-        "user-agent": "Upstash-QStash"
-      },
-      "method": "POST",
-      "path": "/ok"
-    },
-    {
-      "body": "batch-ok",
-      "bodyBytes": 8,
-      "bodySha256": "8e998187b34b03b4f2ffcc620a0764d749ada826c28f83ae7d5b043efdead18a",
-      "headers": {
-        "accept": "*/*",
-        "accept-encoding": "gzip, deflate",
-        "accept-language": "*",
-        "connection": "keep-alive",
-        "content-length": "8",
-        "host": "sink.invalid",
-        "upstash-message-id": "<msg#21>",
-        "upstash-region": "us-east-1",
-        "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -251,6 +241,7 @@
         "upstash-message-id": "<msg#3>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -271,6 +262,7 @@
         "upstash-message-id": "<msg#4>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -291,6 +283,7 @@
         "upstash-message-id": "<msg#6>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash",
         "x-wire": "alpha"
@@ -312,6 +305,7 @@
         "upstash-message-id": "<msg#7>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash",
         "x-wire-trace": "hf-1"
@@ -334,6 +328,7 @@
         "upstash-message-id": "<msg#8>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -354,6 +349,7 @@
         "upstash-message-id": "<msg#9>",
         "upstash-region": "us-east-1",
         "upstash-retried": "0",
+        "upstash-retries": "3",
         "upstash-signature": "<upstash_signature>",
         "user-agent": "Upstash-QStash"
       },
@@ -1032,15 +1028,15 @@
         "path": "/v2/batch"
       },
       "response": {
-        "body": "{\"error\":\"internal server error\"}",
+        "body": "{\"error\":\"invalid JSON: expected ident at line 1 column 2\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "33",
+          "content-length": "59",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
         },
-        "status": 500
+        "status": 400
       }
     },
     {
@@ -1056,10 +1052,10 @@
         "path": "/v2/messages/<msg#2>"
       },
       "response": {
-        "body": "{\"messageId\":\"<msg#2>\",\"url\":\"http://sink.invalid/ok\",\"method\":\"POST\",\"header\":{},\"body\":\"delay-body\",\"createdAt\":<ts_ms>,\"state\":\"CREATED\"}",
+        "body": "{\"messageId\":\"<msg#2>\",\"url\":\"http://sink.invalid/ok\",\"method\":\"POST\",\"header\":{},\"body\":\"delay-body\",\"maxRetries\":3,\"notBefore\":<ts_ms>,\"createdAt\":<ts_ms>,\"state\":\"CREATED\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "172",
+          "content-length": "213",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1080,12 +1076,13 @@
         "path": "/v2/messages/<msg#2>"
       },
       "response": {
-        "body": "",
+        "body": "{\"cancelled\":1}",
         "headers": {
           "connection": "keep-alive",
+          "content-length": "15",
+          "content-type": "application/json",
           "date": "<http_date>",
-          "keep-alive": "timeout=5",
-          "transfer-encoding": "chunked"
+          "keep-alive": "timeout=5"
         },
         "status": 202
       }
@@ -1229,10 +1226,10 @@
         "path": "/v2/dlq?count=10"
       },
       "response": {
-        "body": "{\"messages\":[{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}]}",
+        "body": "{\"messages\":[{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"notBefore\":<ts_ms>,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}]}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "681",
+          "content-length": "707",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1253,10 +1250,10 @@
         "path": "/v2/dlq/<dlq#1>"
       },
       "response": {
-        "body": "{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}",
+        "body": "{\"dlqId\":\"<dlq#1>\",\"messageId\":\"<msg#14>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"notBefore\":<ts_ms>,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#14>\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "666",
+          "content-length": "692",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1301,10 +1298,10 @@
         "path": "/v2/dlq?count=10"
       },
       "response": {
-        "body": "{\"messages\":[{\"dlqId\":\"<dlq#2>\",\"messageId\":\"<msg#15>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#15>\"}]}",
+        "body": "{\"messages\":[{\"dlqId\":\"<dlq#2>\",\"messageId\":\"<msg#15>\",\"url\":\"http://sink.invalid/fail\",\"method\":\"POST\",\"header\":{},\"body\":\"dlq-body\",\"maxRetries\":0,\"notBefore\":<ts_ms>,\"createdAt\":<ts_ms>,\"state\":\"FAILED\",\"responseStatus\":500,\"responseBody\":\"{\\\"fail\\\":true}\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"labels\":[],\"kind\":\"message\",\"retried\":0,\"lastError\":\"endpoint returned 500\",\"dlqCreatedAt\":<ts_ms>,\"sourceMessageId\":\"<msg#15>\"}]}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "681",
+          "content-length": "707",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -1836,14 +1833,15 @@
         "path": "/v2/topics/wire-topic/endpoints"
       },
       "response": {
-        "body": "",
+        "body": "Created",
         "headers": {
           "connection": "keep-alive",
+          "content-length": "7",
+          "content-type": "text/plain; charset=utf-8",
           "date": "<http_date>",
-          "keep-alive": "timeout=5",
-          "transfer-encoding": "chunked"
+          "keep-alive": "timeout=5"
         },
-        "status": 200
+        "status": 201
       }
     },
     {
@@ -2108,10 +2106,10 @@
         "path": "/v2/schedules"
       },
       "response": {
-        "body": "[{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"isPaused\":false,\"nextScheduleTime\":<ts_ms>,\"lastScheduleStates\":[]}]",
+        "body": "[{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"parallelism\":0,\"isPaused\":false,\"nextScheduleTime\":<ts_ms>}]",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "314",
+          "content-length": "306",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -2132,10 +2130,10 @@
         "path": "/v2/schedules/<scd#1>"
       },
       "response": {
-        "body": "{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"isPaused\":false,\"nextScheduleTime\":<ts_ms>,\"lastScheduleStates\":[]}",
+        "body": "{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"parallelism\":0,\"isPaused\":false,\"nextScheduleTime\":<ts_ms>}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "312",
+          "content-length": "304",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -2179,10 +2177,10 @@
         "path": "/v2/schedules/<scd#1>"
       },
       "response": {
-        "body": "{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"isPaused\":true,\"nextScheduleTime\":<ts_ms>,\"lastScheduleStates\":[]}",
+        "body": "{\"scheduleId\":\"<scd#1>\",\"destination\":\"http://sink.invalid/ok\",\"cron\":\"0 0 1 1 *\",\"createdAt\":<ts_ms>,\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"{\\\"schedule\\\":true}\",\"retries\":3,\"parallelism\":0,\"isPaused\":true,\"nextScheduleTime\":<ts_ms>}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "311",
+          "content-length": "303",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -2582,15 +2580,15 @@
         "path": "/v2/flowControl/wire-fc-missing"
       },
       "response": {
-        "body": "{\"error\":\"flow control key not found\"}",
+        "body": "{\"flowControlKey\":\"wire-fc-missing\",\"waitListSize\":0,\"parallelismMax\":0,\"parallelismCount\":0,\"rateMax\":0,\"rateCount\":0,\"ratePeriod\":0,\"ratePeriodStart\":0,\"isPaused\":false,\"isPinnedParallelism\":false,\"isPinnedRate\":false}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "38",
+          "content-length": "220",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
         },
-        "status": 404
+        "status": 200
       }
     },
     {
@@ -2606,10 +2604,10 @@
         "path": "/v2/flowControl/wire-fc-quiet/pin?period=5x"
       },
       "response": {
-        "body": "{\"error\":\"invalid period: \\\"5x\\\"\"}",
+        "body": "{\"error\":\"provide either parallelism or rate configuration\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "34",
+          "content-length": "60",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -2931,15 +2929,15 @@
         "path": "/v2/wait/wire-event-2"
       },
       "response": {
-        "body": "{\"error\":\"internal server error\"}",
+        "body": "{\"error\":\"url is required\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "33",
+          "content-length": "27",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
         },
-        "status": 500
+        "status": 400
       }
     },
     {
@@ -2957,15 +2955,15 @@
         "path": "/v2/wait/wire-event-3"
       },
       "response": {
-        "body": "{\"error\":\"internal server error\"}",
+        "body": "{\"error\":\"invalid JSON: expected ident at line 1 column 2\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "33",
+          "content-length": "59",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
         },
-        "status": 500
+        "status": 400
       }
     },
     {
@@ -2981,10 +2979,10 @@
         "path": "/v2/logs?messageId=<msg#1>&count=1"
       },
       "response": {
-        "body": "{\"logs\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"DELIVERED\",\"url\":\"http://sink.invalid/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"responseStatus\":200,\"responseBody\":\"eyJvayI6dHJ1ZX0=\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"maxRetries\":3,\"retried\":0,\"labels\":[]}],\"cursor\":\"<cursor#1>\"}",
+        "body": "{\"events\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"DELIVERED\",\"url\":\"http://sink.invalid/ok\",\"host\":\"sink.invalid\",\"path\":\"/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"responseStatus\":200,\"responseBody\":\"eyJvayI6dHJ1ZX0=\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"maxRetries\":3,\"retried\":0,\"labels\":[]}],\"cursor\":\"<cursor#1>\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "583",
+          "content-length": "623",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -3005,10 +3003,10 @@
         "path": "/v2/logs?messageId=<msg#1>&count=1&cursor=<cursor#1>"
       },
       "response": {
-        "body": "{\"logs\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"ACTIVE\",\"url\":\"http://sink.invalid/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"maxRetries\":3,\"retried\":0,\"labels\":[]}]}",
+        "body": "{\"events\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"ACTIVE\",\"url\":\"http://sink.invalid/ok\",\"host\":\"sink.invalid\",\"path\":\"/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"maxRetries\":3,\"retried\":0,\"labels\":[]}],\"cursor\":\"<cursor#2>\"}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "265",
+          "content-length": "337",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"
@@ -3029,10 +3027,10 @@
         "path": "/v2/events?count=5&state=DELIVERED&messageId=<msg#1>"
       },
       "response": {
-        "body": "{\"events\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"DELIVERED\",\"url\":\"http://sink.invalid/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"responseStatus\":200,\"responseBody\":\"eyJvayI6dHJ1ZX0=\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"maxRetries\":3,\"retried\":0,\"labels\":[]}]}",
+        "body": "{\"events\":[{\"time\":<ts_ms>,\"messageId\":\"<msg#1>\",\"state\":\"DELIVERED\",\"url\":\"http://sink.invalid/ok\",\"host\":\"sink.invalid\",\"path\":\"/ok\",\"method\":\"POST\",\"header\":{\"Content-Type\":[\"application/json\"]},\"body\":\"eyJoZWxsbyI6IndvcmxkIn0=\",\"responseStatus\":200,\"responseBody\":\"eyJvayI6dHJ1ZX0=\",\"responseHeader\":{\"date\":[\"<http_date>\"],\"connection\":[\"keep-alive\"],\"keep-alive\":[\"timeout=5\"],\"x-sink-mark\":[\"wire-golden\"],\"content-type\":[\"application/json; charset=utf-8\"],\"transfer-encoding\":[\"chunked\"]},\"maxRetries\":3,\"retried\":0,\"labels\":[]}]}",
         "headers": {
           "connection": "keep-alive",
-          "content-length": "553",
+          "content-length": "591",
           "content-type": "application/json",
           "date": "<http_date>",
           "keep-alive": "timeout=5"

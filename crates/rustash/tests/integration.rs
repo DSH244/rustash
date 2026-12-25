@@ -318,7 +318,7 @@ async fn fetch_states(app: &TestApp, message_id: &str) -> Vec<String> {
     let logs = app
         .get_json(&format!("/v2/logs?messageId={}", message_id))
         .await;
-    logs["logs"]
+    logs["events"]
         .as_array()
         .unwrap()
         .iter()
@@ -359,6 +359,7 @@ async fn publish_deliver_roundtrip() {
     };
     assert_eq!(header("upstash-message-id").as_deref(), Some(id.as_str()));
     assert_eq!(header("upstash-retried").as_deref(), Some("0"));
+    assert_eq!(header("upstash-retries").as_deref(), Some("3"));
     assert_eq!(header("upstash-region").as_deref(), Some("test-region"));
     assert_eq!(header("x-note").as_deref(), Some("hi")); // Upstash-Forward-X-Note → x-note
     assert!(header("x-ignored").is_none()); // non-forwarded user headers are dropped
@@ -381,8 +382,13 @@ async fn publish_deliver_roundtrip() {
         // base64 here is rejected for every hash containing '+' or '/'.
         let payload: Value = serde_json::from_slice(&engine.decode(parts[1]).unwrap()).unwrap();
         use sha2::Digest;
-        let want_body = engine.encode(sha2::Sha256::digest(b"hello world"));
-        assert_eq!(payload["body"], json!(want_body), "body claim is base64url");
+        let want_body =
+            base64::engine::general_purpose::URL_SAFE.encode(sha2::Sha256::digest(b"hello world"));
+        assert_eq!(
+            payload["body"],
+            json!(want_body),
+            "body claim is padded base64url"
+        );
     }
 
     // message row is gone after delivery
@@ -393,19 +399,16 @@ async fn publish_deliver_roundtrip() {
         .unwrap();
     assert_eq!(r.status(), 404);
 
-    // event trail (newest first, like JS `ORDER time DESC, id DESC`): DELIVERED is the
-    // head, ACTIVE the earliest row — and there is NO CREATED row.
+    // event trail (newest first, matching QStash 2.44.2): DELIVERED -> ACTIVE -> CREATED.
     let logs = app.get_json(&format!("/v2/logs?messageId={}", id)).await;
-    let states: Vec<&str> = logs["logs"]
+    let states: Vec<&str> = logs["events"]
         .as_array()
         .unwrap()
         .iter()
         .map(|l| l["state"].as_str().unwrap())
         .collect();
-    assert_eq!(states.first().copied(), Some("DELIVERED"));
-    assert_eq!(states.last().copied(), Some("ACTIVE"));
-    assert!(!states.contains(&"CREATED"));
-    let delivered = &logs["logs"].as_array().unwrap()[0];
+    assert_eq!(states, vec!["DELIVERED", "ACTIVE", "CREATED"]);
+    let delivered = &logs["events"].as_array().unwrap()[0];
     assert_eq!(delivered["responseStatus"], json!(200));
     // /v2/events uses the same trail with field "events"
     let events = app.get_json(&format!("/v2/events?messageId={}", id)).await;
@@ -477,7 +480,7 @@ async fn retry_exhausts_into_dlq() {
 
     let states: Vec<String> = {
         let logs = app.get_json(&format!("/v2/logs?messageId={}", id)).await;
-        logs["logs"]
+        logs["events"]
             .as_array()
             .unwrap()
             .iter()
@@ -526,14 +529,14 @@ async fn retry_after_header_overrides_curve() {
 async fn non_retryable_489_goes_straight_to_dlq() {
     let app = TestApp::start().await;
     let sink = Sink::start().await;
-    sink.push_response(489, vec![], "nope");
+    sink.push_response(489, vec![("Upstash-NonRetryable-Error", "true")], "nope");
 
     let dest = sink.url("/489");
     let res = app.publish(&dest, "x", &[("Upstash-Retries", "2")]).await;
     let id = TestApp::message_id(&res);
 
     tokio::time::sleep(Duration::from_millis(1_200)).await;
-    assert_eq!(sink.seen().len(), 1, "no retry after 489");
+    assert_eq!(sink.seen().len(), 1, "no retry after 489 + marker header");
     let list = app.get_json("/v2/dlq?count=10").await;
     let entries = list["messages"].as_array().unwrap();
     assert_eq!(entries.len(), 1);
@@ -545,14 +548,31 @@ async fn non_retryable_489_goes_straight_to_dlq() {
 async fn non_retryable_marker_header() {
     let app = TestApp::start().await;
     let sink = Sink::start().await;
+    // QStash 2.44.2 requires BOTH status 489 AND Upstash-NonRetryable-Error: true.
     sink.push_response(500, vec![("Upstash-NonRetryable-Error", "true")], "fatal");
+    sink.push_response(200, vec![], "ok");
 
-    app.publish(&sink.url("/marker"), "x", &[("Upstash-Retries", "2")])
-        .await;
-    tokio::time::sleep(Duration::from_millis(1_200)).await;
-    assert_eq!(sink.seen().len(), 1, "marker blocks retry");
-    let list = app.get_json("/v2/dlq?count=10").await;
-    assert_eq!(list["messages"].as_array().unwrap().len(), 1);
+    app.publish(
+        &sink.url("/marker"),
+        "x",
+        &[("Upstash-Retries", "2"), ("Upstash-Retry-Delay", "50")],
+    )
+    .await;
+    wait_until("500 with marker retries", 5_000, || sink.seen().len() == 2).await;
+
+    let sink2 = Sink::start().await;
+    sink2.push_response(489, vec![], "no-header");
+    sink2.push_response(200, vec![], "ok");
+    app.publish(
+        &sink2.url("/only489"),
+        "x",
+        &[("Upstash-Retries", "2"), ("Upstash-Retry-Delay", "50")],
+    )
+    .await;
+    wait_until("489 without marker retries", 5_000, || {
+        sink2.seen().len() == 2
+    })
+    .await;
 }
 
 // ---------------------------------------------------------------------------
@@ -646,7 +666,7 @@ async fn lease_renewal_keeps_a_long_delivery_from_being_rerun() {
 
     // The row is gone once the delivery settled with a 2xx.
     let logs = app.get_json(&format!("/v2/logs?messageId={}", id)).await;
-    let states: Vec<&str> = logs["logs"]
+    let states: Vec<&str> = logs["events"]
         .as_array()
         .unwrap()
         .iter()
@@ -961,6 +981,7 @@ async fn cancel_pending_message() {
         .await
         .unwrap();
     assert_eq!(r.status(), 202);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "cancelled": 1 }));
 
     let r = app
         .req(reqwest::Method::GET, &format!("/v2/messages/{}", id))
@@ -972,13 +993,13 @@ async fn cancel_pending_message() {
     assert!(sink.seen().is_empty(), "never delivered");
 
     let logs = app.get_json(&format!("/v2/logs?messageId={}", id)).await;
-    let states: Vec<&str> = logs["logs"]
+    let states: Vec<&str> = logs["events"]
         .as_array()
         .unwrap()
         .iter()
         .map(|l| l["state"].as_str().unwrap())
         .collect();
-    assert_eq!(states, vec!["CANCELLED"]);
+    assert_eq!(states, vec!["CANCELLED", "CREATED"]);
 }
 
 #[tokio::test]
@@ -1463,11 +1484,12 @@ async fn flow_control_api_and_enforcement() {
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status(), 404);
-    assert_eq!(
-        r.json::<Value>().await.unwrap()["error"],
-        json!("flow control key not found")
-    );
+    assert_eq!(r.status(), 200);
+    let zero: Value = r.json().await.unwrap();
+    assert_eq!(zero["flowControlKey"], json!("nope"));
+    assert_eq!(zero["parallelismMax"], json!(0));
+    assert_eq!(zero["rateMax"], json!(0));
+    assert_eq!(zero["isPaused"], json!(false));
 }
 
 // ---------------------------------------------------------------------------
@@ -1637,7 +1659,7 @@ async fn workflow_failure_callback_preserves_body_and_signature() {
     )
     .unwrap();
     use sha2::Digest;
-    let expected_claim = base64::engine::general_purpose::URL_SAFE_NO_PAD
+    let expected_claim = base64::engine::general_purpose::URL_SAFE
         .encode(sha2::Sha256::digest(failure_body.as_bytes()));
     assert_eq!(payload["body"], json!(expected_claim));
 }
@@ -1793,11 +1815,7 @@ async fn wait_requires_url_and_workflow_run_404() {
         .send()
         .await
         .unwrap();
-    assert_eq!(
-        r.status(),
-        500,
-        "missing resume url is a NOT NULL violation"
-    );
+    assert_eq!(r.status(), 400, "missing resume url is a validation error");
 
     let r = app
         .req(reqwest::Method::GET, "/v2/workflows/runs/never")

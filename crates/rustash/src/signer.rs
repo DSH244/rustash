@@ -14,12 +14,12 @@ use crate::ids::new_jti;
 
 const NBF_ZERO: i64 = -62_135_596_800; // 0001-01-01 Go zero time: disables nbf checks
 
-/// base64url(SHA-256(bytes)) — URL-safe, unpadded (the empty-body digest is
-/// 47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU), exactly what `Receiver.verify` recomputes.
+/// base64url(SHA-256(bytes)) — URL-safe, padded (matching official QStash 2.44.2;
+/// `Receiver.verify` strips trailing `=` from both sides before comparing).
 pub fn body_claim(body: Option<&[u8]>) -> String {
     let mut h = Sha256::new();
     h.update(body.unwrap_or(&[]));
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(h.finalize())
+    base64::engine::general_purpose::URL_SAFE.encode(h.finalize())
 }
 
 /// Sign one delivery. `now_ms` = wall clock (defaults to system time).
@@ -54,7 +54,7 @@ mod tests {
     fn empty_body_hash_is_known_sha256() {
         assert_eq!(
             body_claim(None),
-            "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU"
+            "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU="
         );
         assert_eq!(body_claim(Some(b"")), body_claim(None));
     }
@@ -77,9 +77,9 @@ mod tests {
         assert_eq!(payload["exp"], 1_730_592_000u64);
         assert_eq!(payload["nbf"], -62_135_596_800i64);
         assert!(payload["jti"].as_str().unwrap().starts_with("jwt_"));
-        // body claim = base64url of sha256("hi")
+        // body claim = padded base64url of sha256("hi")
         use sha2::Digest;
-        let want = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(b"hi"));
+        let want = base64::engine::general_purpose::URL_SAFE.encode(Sha256::digest(b"hi"));
         assert_eq!(payload["body"], want);
         // Recompute the HMAC — signature must match.
         let mut mac = Hmac::<Sha256>::new_from_slice(b"secret-key").unwrap();

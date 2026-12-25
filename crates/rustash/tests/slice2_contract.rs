@@ -59,10 +59,10 @@ fn response() -> Option<DeliveryResponse> {
     })
 }
 
-// Byte-exact contract values. Do not regenerate these literals as part of an
-// implementation change; update them only after an intentional protocol change is reviewed.
-const PLAIN_ANCHOR: &str = r#"{"status":200,"header":{"a-first":["2"],"z-last":["1"]},"body":"b2s=","retried":1,"maxRetries":3,"sourceMessageId":"msg_anchor","url":"https://sink.invalid/ok","method":"POST","sourceHeader":{"x-secret":["token"],"content-type":["application/json"]},"sourceBody":"aGk=","notBefore":"1000","createdAt":"2000","dlqId":"dlq_anchor"}"#;
-const REDACTED_ANCHOR: &str = r#"{"status":200,"header":{"a-first":["2"],"z-last":["1"]},"body":"b2s=","retried":1,"maxRetries":3,"sourceMessageId":"msg_anchor","url":"https://sink.invalid/ok","method":"POST","sourceHeader":{"x-secret":["REDACTED:3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0"],"content-type":["REDACTED:bacb769b46f6d169fb227ea026550f411d46cbe66a9c2a6ba36449c8cf8e4dea"]},"sourceBody":"UkVEQUNURUQ6OGY0MzQzNDY2NDhmNmI5NmRmODlkZGE5MDFjNTE3NmIxMGE2ZDgzOTYxZGQzYzFhYzg4YjU5YjJkYzMyN2FhNA==","notBefore":"1000","createdAt":"2000","dlqId":"dlq_anchor"}"#;
+// Byte-exact contract values aligned to Official QStash 2.44.2 (numeric epoch-ms
+// `notBefore`/`createdAt`, no `retried`, optional `failureCallback` on DLQ callbacks).
+const PLAIN_ANCHOR: &str = r#"{"status":200,"header":{"a-first":["2"],"z-last":["1"]},"body":"b2s=","maxRetries":3,"sourceMessageId":"msg_anchor","url":"https://sink.invalid/ok","method":"POST","sourceHeader":{"x-secret":["token"],"content-type":["application/json"]},"sourceBody":"aGk=","notBefore":1000,"createdAt":2000,"dlqId":"dlq_anchor"}"#;
+const REDACTED_ANCHOR: &str = r#"{"status":200,"header":{"a-first":["2"],"z-last":["1"]},"body":"b2s=","maxRetries":3,"sourceMessageId":"msg_anchor","url":"https://sink.invalid/ok","method":"POST","sourceHeader":{"x-secret":["REDACTED:3c469e9d6c5875d37a43f353d4f88e61fcf812c66eee3457465a40b0da4153e0"],"content-type":["REDACTED:bacb769b46f6d169fb227ea026550f411d46cbe66a9c2a6ba36449c8cf8e4dea"]},"sourceBody":"UkVEQUNURUQ6OGY0MzQzNDY2NDhmNmI5NmRmODlkZGE5MDFjNTE3NmIxMGE2ZDgzOTYxZGQzYzFhYzg4YjU5YjJkYzMyN2FhNA==","notBefore":1000,"createdAt":2000,"dlqId":"dlq_anchor"}"#;
 
 #[test]
 fn callback_and_retry_anchors_are_byte_identical_to_baseline() {
@@ -74,6 +74,15 @@ fn callback_and_retry_anchors_are_byte_identical_to_baseline() {
         Some("dlq_anchor"),
     );
     assert_eq!(redacted.to_string(), REDACTED_ANCHOR);
+
+    let mut with_fc = anchor_row(None);
+    with_fc.failure_callback_url = Some("https://sink.invalid/fail-cb".into());
+    let fail_cb = build_callback_body(&with_fc, &response(), Some("dlq_anchor"));
+    assert_eq!(
+        fail_cb["failureCallback"],
+        json!("https://sink.invalid/fail-cb")
+    );
+    assert!(fail_cb.get("retried").is_none());
 
     let mut custom = anchor_row(None);
     custom.retry_delay_expr = Some("retried * 7".into());

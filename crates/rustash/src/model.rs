@@ -87,21 +87,36 @@ pub struct MessageRow {
 impl MessageRow {
     /// GET /v2/messages/{id} response body.
     pub fn to_message_json(&self) -> Value {
+        let headers = crate::redact::redact_headers(&self.headers, self.redact_fields.as_ref());
+        let body =
+            crate::redact::redact_body_text(self.body.as_deref(), self.redact_fields.as_ref())
+                .map(Value::String)
+                .unwrap_or(Value::Null);
+        let label = self.labels.first().map(|l| json!(l));
+        let labels = (!self.labels.is_empty()).then(|| json!(&self.labels));
         jmap([
             ("messageId", Some(json!(self.id))),
             ("topicName", self.topic_name.as_ref().map(|t| json!(t))),
             ("url", Some(json!(&self.url))),
             ("method", Some(json!(&self.method))),
-            ("header", Some(self.headers.clone())),
-            (
-                "body",
-                Some(
-                    body_to_text(self.body.as_deref())
-                        .map(Value::String)
-                        .unwrap_or(Value::Null),
-                ),
-            ),
+            ("header", Some(headers)),
+            ("body", Some(body)),
+            ("maxRetries", Some(json!(self.max_retries))),
+            ("notBefore", Some(json!(self.not_before))),
             ("createdAt", Some(json!(self.created_at))),
+            ("callback", self.callback_url.as_ref().map(|c| json!(c))),
+            (
+                "failureCallback",
+                self.failure_callback_url.as_ref().map(|c| json!(c)),
+            ),
+            ("queueName", self.queue_name.as_ref().map(|q| json!(q))),
+            ("scheduleId", self.schedule_id.as_ref().map(|s| json!(s))),
+            (
+                "flowControlKey",
+                self.flow_control_key.as_ref().map(|f| json!(f)),
+            ),
+            ("label", label),
+            ("labels", labels),
             (
                 "state",
                 Some(json!(if self.state == "leased" {
@@ -140,6 +155,7 @@ pub struct DlqRow {
     pub fc_rate: Option<i64>,
     pub fc_period_secs: Option<i64>,
     pub labels: Vec<String>,
+    pub redact_fields: Option<Value>,
     pub caller_ip: Option<String>,
     pub retried: i64,
     pub last_error: Option<String>,
@@ -176,6 +192,11 @@ impl DlqRow {
                 None
             }
         });
+        let headers = crate::redact::redact_headers(&self.headers, self.redact_fields.as_ref());
+        let body =
+            crate::redact::redact_body_text(self.body.as_deref(), self.redact_fields.as_ref())
+                .map(Value::String);
+        let label = self.labels.first().map(|l| json!(l));
         jmap([
             ("dlqId", Some(json!(&self.dlq_id))),
             ("messageId", Some(json!(&self.message_id))),
@@ -188,12 +209,10 @@ impl DlqRow {
             ("scheduleId", self.schedule_id.as_ref().map(|t| json!(t))),
             ("queueName", self.queue_name.as_ref().map(|t| json!(t))),
             ("method", Some(json!(&self.method))),
-            ("header", Some(self.headers.clone())),
-            (
-                "body",
-                body_to_text(self.body.as_deref()).map(Value::String),
-            ),
+            ("header", Some(headers)),
+            ("body", body),
             ("maxRetries", Some(json!(self.max_retries))),
+            ("notBefore", Some(json!(self.created_at))),
             ("createdAt", Some(json!(self.created_at))),
             ("state", Some(json!("FAILED"))),
             ("responseStatus", self.response_status.map(|s| json!(s))),
@@ -203,6 +222,7 @@ impl DlqRow {
             ),
             ("responseHeader", self.response_headers.clone()),
             ("callerIP", self.caller_ip.as_ref().map(|t| json!(t))),
+            ("label", label),
             ("labels", Some(json!(&self.labels))),
             ("kind", Some(json!(&self.kind))),
             ("retried", Some(json!(self.retried))),
@@ -263,8 +283,17 @@ pub struct EventRow {
 }
 
 impl EventRow {
-    /// Log entry key order per the QStash `GET /v2/logs` response example.
+    /// Log entry key order per the QStash `GET /v2/logs` / `GET /v2/events` response example.
     pub fn to_log_json(&self) -> Value {
+        let parsed = url::Url::parse(&self.url).ok();
+        let host = parsed.as_ref().and_then(|u| {
+            u.host_str().map(|h| match u.port() {
+                Some(p) => format!("{h}:{p}"),
+                None => h.to_string(),
+            })
+        });
+        let path = parsed.as_ref().map(|u| u.path().to_string());
+        let label = self.labels.first().map(|l| json!(l));
         jmap([
             ("time", Some(json!(self.time))),
             ("messageId", Some(json!(&self.message_id))),
@@ -275,6 +304,8 @@ impl EventRow {
                 self.next_delivery_time.map(|t| json!(t)),
             ),
             ("url", Some(json!(&self.url))),
+            ("host", host.map(Value::String)),
+            ("path", path.map(Value::String)),
             ("topicName", self.topic_name.as_ref().map(|t| json!(t))),
             (
                 "endpointName",
@@ -299,6 +330,7 @@ impl EventRow {
             ),
             ("maxRetries", Some(json!(self.max_retries))),
             ("retried", Some(json!(self.retried))),
+            ("label", label),
             ("labels", Some(json!(&self.labels))),
         ])
     }

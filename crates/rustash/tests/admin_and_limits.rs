@@ -217,17 +217,17 @@ async fn ssrf_blocks_private_and_metadata_by_default() {
         .unwrap();
     assert_eq!(r.status(), 400);
 
-    // JS isUrl only matches ^https?:// — anything else is a URL-group name, so ftp://
-    // never reaches the structural validator on publish; it 404s as an unknown group.
+    // Official QStash 2.44.2 rejects non-http(s) URL schemes with 400 instead of
+    // treating `ftp://...` as a missing URL group (404).
     let r = app
         .req(reqwest::Method::POST, "/v2/publish/ftp://example.com/")
         .send()
         .await
         .unwrap();
-    assert_eq!(r.status(), 404);
+    assert_eq!(r.status(), 400);
     assert_eq!(
         r.json::<Value>().await.unwrap()["error"],
-        json!(r#"URL group "ftp://example.com/" not found"#)
+        json!(r#"destination must be http(s), got "ftp:""#)
     );
 
     // the http(s)-scheme structural errors DO fire for well-formed-but-bad URLs

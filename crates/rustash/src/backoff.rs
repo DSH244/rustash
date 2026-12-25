@@ -122,16 +122,13 @@ pub fn retry_delay_from_response(
     None
 }
 
-/// QStash: 489, or any status carrying `Upstash-NonRetryable-Error: true`, skips
-/// straight to the DLQ.
+/// Official QStash 2.44.2 requires BOTH status 489 AND
+/// `Upstash-NonRetryable-Error: true` to skip remaining retries straight to the DLQ.
 pub fn is_non_retryable(status: i64, response_headers: Option<&serde_json::Value>) -> bool {
-    if status == 489 {
-        return true;
-    }
-    match response_headers.and_then(|h| first_header(h, "upstash-nonretryable-error")) {
-        Some(v) => v.trim().eq_ignore_ascii_case("true"),
-        None => false,
-    }
+    status == 489
+        && response_headers
+            .and_then(|h| first_header(h, "upstash-nonretryable-error"))
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
 }
 
 /// Retry delay with a custom expression, falling back to the QStash default curve when
@@ -204,11 +201,12 @@ mod tests {
 
     #[test]
     fn non_retryable_classification() {
-        assert!(is_non_retryable(489, None));
-        let h = serde_json::json!({"upstash-nonretryable-error": [" TRUE "]});
-        assert!(is_non_retryable(500, Some(&h)));
-        let h2 = serde_json::json!({"upstash-nonretryable-error": ["false"]});
-        assert!(!is_non_retryable(500, Some(&h2)));
+        let h_true = serde_json::json!({"upstash-nonretryable-error": [" TRUE "]});
+        let h_false = serde_json::json!({"upstash-nonretryable-error": ["false"]});
+        assert!(is_non_retryable(489, Some(&h_true)));
+        assert!(!is_non_retryable(489, None));
+        assert!(!is_non_retryable(489, Some(&h_false)));
+        assert!(!is_non_retryable(500, Some(&h_true)));
         assert!(!is_non_retryable(401, None));
     }
 }

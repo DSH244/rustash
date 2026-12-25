@@ -24,38 +24,25 @@ const CALLBACK_DROP_HEADERS: [&str; 9] = [
     "expect",
 ];
 
-fn source_body_value(body: Option<&[u8]>, redact_body: bool) -> Value {
-    match body {
-        Some(b) if redact_body => Value::String(base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            format!("REDACTED:{}", ids::sha256_hex(b)),
-        )),
-        Some(b) => Value::String(base64::Engine::encode(
-            &base64::engine::general_purpose::STANDARD,
-            b,
-        )),
-        None => json!(""),
-    }
+fn source_body_value(body: Option<&[u8]>, redact: Option<&Value>) -> Value {
+    crate::redact::redact_body_base64(body, redact)
+        .map(Value::String)
+        .unwrap_or_else(|| json!(""))
 }
 
-/// buildCallbackBody — the documented QStash callback JSON (numbers as STRING ms,
+/// buildCallbackBody — QStash callback JSON (epoch-ms integer timestamps,
 /// bodies base64, headers map->string[]).
 pub fn build_callback_body(
     row: &MessageRow,
     response: &Option<DeliveryResponse>,
     dlq_id: Option<&str>,
 ) -> Value {
-    let redact = row.redact_fields.clone().unwrap_or(Value::Null);
-    let redact_body = redact
-        .get("body")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
     callback_body_with_context(
         row,
         response,
         dlq_id,
-        &redact,
-        source_body_value(row.body.as_deref(), redact_body),
+        row.redact_fields.as_ref(),
+        source_body_value(row.body.as_deref(), row.redact_fields.as_ref()),
         None,
     )
 }
@@ -64,11 +51,11 @@ fn callback_body_with_context(
     row: &MessageRow,
     response: &Option<DeliveryResponse>,
     dlq_id: Option<&str>,
-    redact: &Value,
+    redact: Option<&Value>,
     source_body: Value,
     workflow_run_id: Option<&str>,
 ) -> Value {
-    let source_header = redact_headers(&row.headers, redact);
+    let source_header = crate::redact::redact_headers(&row.headers, redact);
     let mut body = Map::new();
     body.insert(
         "status".into(),
@@ -94,7 +81,6 @@ fn callback_body_with_context(
             None => json!(""),
         },
     );
-    body.insert("retried".into(), json!(row.retried));
     body.insert("maxRetries".into(), json!(row.max_retries));
     body.insert("sourceMessageId".into(), json!(&row.id));
     if let Some(t) = &row.topic_name {
@@ -107,8 +93,8 @@ fn callback_body_with_context(
     body.insert("method".into(), json!(&row.method));
     body.insert("sourceHeader".into(), source_header);
     body.insert("sourceBody".into(), source_body);
-    body.insert("notBefore".into(), json!(row.not_before.to_string()));
-    body.insert("createdAt".into(), json!(row.created_at.to_string()));
+    body.insert("notBefore".into(), json!(row.not_before));
+    body.insert("createdAt".into(), json!(row.created_at));
     if let Some(s) = &row.schedule_id {
         body.insert("scheduleId".into(), json!(s));
     }
@@ -117,6 +103,9 @@ fn callback_body_with_context(
     }
     if let Some(d) = dlq_id {
         body.insert("dlqId".into(), json!(d));
+        if let Some(fc) = &row.failure_callback_url {
+            body.insert("failureCallback".into(), json!(fc));
+        }
     }
     Value::Object(body)
 }
@@ -159,49 +148,6 @@ fn sort_object_keys_byte_order(v: Value) -> Value {
     }
 }
 
-fn redact_headers(headers: &Value, redact: &Value) -> Value {
-    let red_all = redact
-        .get("headers")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let names: Vec<String> = redact
-        .get("headerNames")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-    if !red_all && names.is_empty() {
-        return headers.clone();
-    }
-    let Some(map) = headers.as_object() else {
-        return headers.clone();
-    };
-    let mut out = Map::new();
-    for (name, values) in map {
-        let hit = red_all || names.iter().any(|n| n.eq_ignore_ascii_case(name));
-        if hit {
-            let arr = values.as_array().cloned().unwrap_or_default();
-            out.insert(
-                name.clone(),
-                Value::Array(
-                    arr.iter()
-                        .map(|v| {
-                            let s = v.as_str().unwrap_or_default();
-                            json!(format!("REDACTED:{}", ids::sha256_hex(s.as_bytes())))
-                        })
-                        .collect(),
-                ),
-            );
-        } else {
-            out.insert(name.clone(), values.clone());
-        }
-    }
-    Value::Object(out)
-}
-
 /// buildCallbackRow: materialize a (failure) callback as a regular message row.
 /// Callbacks carry no callbacks of their own (no-recursion guard) and deliver
 /// immediately. Exactly one Content-Type: application/json.
@@ -228,17 +174,12 @@ pub fn build_workflow_failure_callback_row(
     workflow_run_id: &str,
     initial_body: Option<&[u8]>,
 ) -> MessageRow {
-    let redact = row.redact_fields.clone().unwrap_or(Value::Null);
-    let redact_body = redact
-        .get("body")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
     let payload = callback_body_with_context(
         row,
         response,
         dlq_id,
-        &redact,
-        source_body_value(initial_body, redact_body),
+        row.redact_fields.as_ref(),
+        source_body_value(initial_body, row.redact_fields.as_ref()),
         Some(workflow_run_id),
     )
     .to_string();
@@ -372,8 +313,9 @@ mod tests {
             .collect();
         assert_eq!(keys, vec!["A-First", "a-lower", "z-last"]);
         assert_eq!(body["dlqId"], json!("dlq_1"));
-        assert_eq!(body["notBefore"], json!("1000"));
-        assert_eq!(body["createdAt"], json!("900"));
+        assert_eq!(body["notBefore"], json!(1_000));
+        assert_eq!(body["createdAt"], json!(900));
+        assert!(body.get("retried").is_none());
     }
 
     #[test]

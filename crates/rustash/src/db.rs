@@ -337,6 +337,11 @@ CREATE INDEX IF NOT EXISTS idx_messages_fifo
   WHERE state = 'pending';
 "#,
     ),
+    (
+        5,
+        "0004_dlq_redact_fields",
+        "ALTER TABLE dlq_messages ADD COLUMN redact_fields TEXT;",
+    ),
 ];
 
 pub fn apply_migrations(conn: &mut Connection) -> rusqlite::Result<()> {
@@ -545,23 +550,23 @@ pub fn seed_schedules(conn: &Connection, config: &Config, tenant_id: &str) -> Re
     if let Some(preset) = &config.seed_preset {
         match preset.as_str() {
             "lobehub-extras" => {
-                let Some(base) = &config.seed_base_url else {
+                if let Some(base) = &config.seed_base_url {
+                    let base = base.trim_end_matches('/');
+                    for (id, cron, path) in LOBEHUB_EXTRAS_PRESET {
+                        specs.push(SeedSpec {
+                            id: (*id).to_string(),
+                            cron: (*cron).to_string(),
+                            destination: format!("{base}{path}"),
+                            method: "POST".into(),
+                            headers: None,
+                            body: None,
+                            paused: false,
+                        });
+                    }
+                } else {
                     tracing::warn!(
                         "seed preset {preset} skipped: RUSTASH_SEED_BASE_URL not set (e.g. http://lobe:3210)"
                     );
-                    return Ok(());
-                };
-                let base = base.trim_end_matches('/');
-                for (id, cron, path) in LOBEHUB_EXTRAS_PRESET {
-                    specs.push(SeedSpec {
-                        id: (*id).to_string(),
-                        cron: (*cron).to_string(),
-                        destination: format!("{base}{path}"),
-                        method: "POST".into(),
-                        headers: None,
-                        body: None,
-                        paused: false,
-                    });
                 }
             }
             other => return Err(format!("unknown RUSTASH_SEED_PRESET \"{other}\"")),

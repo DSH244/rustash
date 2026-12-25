@@ -53,7 +53,7 @@ impl Pool {
         Pool {
             idle: Mutex::new(HashMap::new()),
             idle_timeout,
-            max_idle_per_host: max_idle_per_host.max(1),
+            max_idle_per_host,
             tls: OnceLock::new(),
         }
     }

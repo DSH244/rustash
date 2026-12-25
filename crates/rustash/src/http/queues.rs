@@ -50,7 +50,8 @@ pub(super) async fn upsert_queue(
     Authed(tenant): Authed,
     body: Bytes,
 ) -> ApiResult<Response> {
-    let input: QueueUpsert = serde_json::from_slice(&body).map_err(|_| AppError::internal())?;
+    let input: QueueUpsert = serde_json::from_slice(&body)
+        .map_err(|e| AppError::validation(format!("invalid JSON: {e}")))?;
     let name = input
         .queue_name
         .filter(|s| !s.is_empty())

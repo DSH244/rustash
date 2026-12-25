@@ -79,6 +79,13 @@ pub(super) fn is_url(dest: &str) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
+/// True when the destination carries any URL scheme (e.g. `ftp://...`), so non-http
+/// schemes are rejected as invalid destination URLs (400) rather than looked up as a
+/// missing URL group (404).
+pub(super) fn has_scheme(dest: &str) -> bool {
+    dest.contains("://")
+}
+
 pub(super) fn parse_opts(config: &Config) -> ParseOpts {
     ParseOpts {
         default_max_retries: config.default_max_retries,
