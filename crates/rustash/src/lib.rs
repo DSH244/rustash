@@ -19,6 +19,7 @@ pub mod lease;
 pub mod metrics;
 pub mod model;
 pub mod outcome;
+pub mod redact;
 pub mod retention;
 pub mod retry_expr;
 pub mod schedule;

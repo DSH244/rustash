@@ -73,40 +73,32 @@ pub(super) async fn global_parallelism(
     })))
 }
 
-pub(super) async fn get_flow_control(
-    State(state): State<AppState>,
-    Authed(tenant): Authed,
-    Path(key): Path<String>,
-) -> ApiResult<Json<Value>> {
-    let conn = state.db.conn.lock().unwrap();
-    let row = owned_fc(&conn, &tenant.id, &key)?;
-    let now = now_ms();
+#[derive(serde::Deserialize, Default)]
+pub(super) struct ListFcQuery {
+    search: Option<String>,
+}
+
+fn fc_row_json(conn: &rusqlite::Connection, tenant_id: &str, row: &FcRow, now: i64) -> Value {
     let leased: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM messages WHERE tenant_id = ?1 AND flow_control_key = ?2 AND state = 'leased' AND leased_until > ?3",
-            rusqlite::params![tenant.id, key, now],
+            rusqlite::params![tenant_id, &row.key, now],
             |r| r.get(0),
         )
         .unwrap_or(0);
     let waiting: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM messages WHERE tenant_id = ?1 AND flow_control_key = ?2 AND state = 'pending' AND not_before <= ?3",
-            rusqlite::params![tenant.id, key, now],
+            rusqlite::params![tenant_id, &row.key, now],
             |r| r.get(0),
         )
         .unwrap_or(0);
-    // Field names/meanings per the Flow Control doc's `flowControl.get()` response:
-    // parallel/Rate maxima, the live counters, the rate window, and the pin flags.
     let mut m = Map::new();
     m.insert("flowControlKey".into(), json!(&row.key));
     m.insert("waitListSize".into(), json!(waiting));
-    if let Some(p) = row.parallelism {
-        m.insert("parallelismMax".into(), json!(p));
-    }
+    m.insert("parallelismMax".into(), json!(row.parallelism.unwrap_or(0)));
     m.insert("parallelismCount".into(), json!(leased));
-    if let Some(r) = row.rate {
-        m.insert("rateMax".into(), json!(r));
-    }
+    m.insert("rateMax".into(), json!(row.rate.unwrap_or(0)));
     m.insert("rateCount".into(), json!(row.rate_count));
     m.insert("ratePeriod".into(), json!(row.period_secs));
     m.insert(
@@ -116,8 +108,6 @@ pub(super) async fn get_flow_control(
     m.insert("isPaused".into(), json!(row.paused));
     m.insert("isPinnedParallelism".into(), json!(row.pinned_parallelism));
     m.insert("isPinnedRate".into(), json!(row.pinned_rate));
-    // The pre-existing shapes stay alongside: rustash's own tooling reads them, and
-    // dropping them would be a silent breaking change for anything already deployed.
     if let Some(p) = row.parallelism {
         m.insert("parallelism".into(), json!(p));
     }
@@ -126,7 +116,84 @@ pub(super) async fn get_flow_control(
     }
     m.insert("period".into(), json!(row.period_secs));
     m.insert("paused".into(), json!(row.paused));
-    Ok(Json(Value::Object(m)))
+    Value::Object(m)
+}
+
+fn row_to_fc(r: &rusqlite::Row<'_>) -> rusqlite::Result<FcRow> {
+    Ok(FcRow {
+        key: r.get(0)?,
+        parallelism: r.get(1)?,
+        rate: r.get(2)?,
+        period_secs: r.get(3)?,
+        paused: r.get::<_, i64>(4)? != 0,
+        rate_count: r.get(5)?,
+        rate_period_start: r.get(6)?,
+        pinned_parallelism: r.get::<_, i64>(7)? != 0,
+        pinned_rate: r.get::<_, i64>(8)? != 0,
+    })
+}
+
+pub(super) async fn list_flow_control(
+    State(state): State<AppState>,
+    Authed(tenant): Authed,
+    Query(q): Query<ListFcQuery>,
+) -> ApiResult<Json<Value>> {
+    let conn = state.db.conn.lock().unwrap();
+    let now = now_ms();
+    let rows: Vec<FcRow> = match q.search.as_deref().filter(|s| !s.is_empty()) {
+        Some(search) => {
+            let pattern = format!("%{search}%");
+            let mut stmt = conn
+                .prepare("SELECT key, parallelism, rate, period_secs, paused, rate_count, rate_period_start, pinned_parallelism, pinned_rate FROM flow_control_keys WHERE tenant_id = ?1 AND key LIKE ?2 ORDER BY key")
+                .map_err(|_| AppError::internal())?;
+            let collected = stmt
+                .query_map(rusqlite::params![tenant.id, pattern], row_to_fc)
+                .map_err(|_| AppError::internal())?
+                .filter_map(|x| x.ok())
+                .collect();
+            collected
+        }
+        None => {
+            let mut stmt = conn
+                .prepare("SELECT key, parallelism, rate, period_secs, paused, rate_count, rate_period_start, pinned_parallelism, pinned_rate FROM flow_control_keys WHERE tenant_id = ?1 ORDER BY key")
+                .map_err(|_| AppError::internal())?;
+            let collected = stmt
+                .query_map(rusqlite::params![tenant.id], row_to_fc)
+                .map_err(|_| AppError::internal())?
+                .filter_map(|x| x.ok())
+                .collect();
+            collected
+        }
+    };
+    let out: Vec<Value> = rows
+        .iter()
+        .map(|row| fc_row_json(&conn, &tenant.id, row, now))
+        .collect();
+    Ok(Json(Value::Array(out)))
+}
+
+pub(super) async fn get_flow_control(
+    State(state): State<AppState>,
+    Authed(tenant): Authed,
+    Path(key): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let conn = state.db.conn.lock().unwrap();
+    let Ok(row) = owned_fc(&conn, &tenant.id, &key) else {
+        return Ok(Json(json!({
+            "flowControlKey": key,
+            "waitListSize": 0,
+            "parallelismMax": 0,
+            "parallelismCount": 0,
+            "rateMax": 0,
+            "rateCount": 0,
+            "ratePeriod": 0,
+            "ratePeriodStart": 0,
+            "isPaused": false,
+            "isPinnedParallelism": false,
+            "isPinnedRate": false,
+        })));
+    };
+    Ok(Json(fc_row_json(&conn, &tenant.id, &row, now_ms())))
 }
 
 async fn set_flow_control_paused(
@@ -153,6 +220,11 @@ pub(super) async fn pin_flow_control(
 ) -> ApiResult<Response> {
     let p_present = q.parallelism.is_some();
     let r_present = q.rate.is_some();
+    if !p_present && !r_present {
+        return Err(AppError::validation(
+            "provide either parallelism or rate configuration",
+        ));
+    }
     let parallelism = q
         .parallelism
         .as_deref()

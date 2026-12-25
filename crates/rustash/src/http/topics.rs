@@ -3,7 +3,7 @@
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
 
@@ -125,8 +125,8 @@ pub(super) async fn add_endpoints(
     Path(name): Path<String>,
     body: Bytes,
 ) -> ApiResult<Response> {
-    let input: EndpointsBody =
-        serde_json::from_slice(&body).unwrap_or(EndpointsBody { endpoints: None });
+    let input: EndpointsBody = serde_json::from_slice(&body)
+        .map_err(|e| AppError::validation(format!("invalid JSON: {e}")))?;
     let endpoints = input
         .endpoints
         .filter(|v| !v.is_empty())
@@ -169,7 +169,7 @@ pub(super) async fn add_endpoints(
         rusqlite::params![group_id, now_ms()],
     )?;
     tx.commit().map_err(|_| AppError::internal())?;
-    Ok(empty_chunked(StatusCode::OK))
+    Ok((StatusCode::CREATED, "Created").into_response())
 }
 
 pub(super) async fn remove_endpoints(
@@ -178,17 +178,23 @@ pub(super) async fn remove_endpoints(
     Path(name): Path<String>,
     body: Bytes,
 ) -> ApiResult<Response> {
-    let input: EndpointsBody =
-        serde_json::from_slice(&body).unwrap_or(EndpointsBody { endpoints: None });
-    let urls: Vec<String> = input
+    let input: EndpointsBody = serde_json::from_slice(&body)
+        .map_err(|e| AppError::validation(format!("invalid JSON: {e}")))?;
+    let targets: Vec<(Option<String>, Option<String>)> = input
         .endpoints
         .unwrap_or_default()
         .into_iter()
         .map(|e| {
-            e.get("url")
-                .and_then(|v| v.as_str())
-                .unwrap_or("undefined")
-                .to_string()
+            (
+                e.get("url")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from),
+                e.get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from),
+            )
         })
         .collect();
     let mut conn = state.db.conn.lock().unwrap();
@@ -203,11 +209,28 @@ pub(super) async fn remove_endpoints(
     let Some(group_id) = group_id else {
         return Err(AppError::new(404, "URL group not found"));
     };
-    for url in urls {
-        tx.execute(
-            "DELETE FROM url_group_endpoints WHERE group_id = ?1 AND url = ?2",
-            rusqlite::params![group_id.clone(), url],
-        )?;
+    for (url, ename) in targets {
+        match (url, ename) {
+            (Some(u), Some(n)) => {
+                tx.execute(
+                    "DELETE FROM url_group_endpoints WHERE group_id = ?1 AND url = ?2 AND name = ?3",
+                    rusqlite::params![group_id.clone(), u, n],
+                )?;
+            }
+            (Some(u), None) => {
+                tx.execute(
+                    "DELETE FROM url_group_endpoints WHERE group_id = ?1 AND url = ?2",
+                    rusqlite::params![group_id.clone(), u],
+                )?;
+            }
+            (None, Some(n)) => {
+                tx.execute(
+                    "DELETE FROM url_group_endpoints WHERE group_id = ?1 AND name = ?2",
+                    rusqlite::params![group_id.clone(), n],
+                )?;
+            }
+            (None, None) => {}
+        }
     }
     let remaining: i64 = tx.query_row(
         "SELECT COUNT(*) FROM url_group_endpoints WHERE group_id = ?1",

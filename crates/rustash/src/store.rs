@@ -328,44 +328,21 @@ pub fn move_to_dlq(
     };
     let dlq_id = ids::new_dlq_id();
     tx.execute(
-        r#"INSERT INTO dlq_messages (dlq_id, tenant_id, message_id, kind, url, topic_name, endpoint_name, queue_name, schedule_id, method, headers, body, callback_url, callback_opts, failure_callback_url, failure_callback_opts, max_retries, retry_delay_expr, timeout_ms, flow_control_key, fc_parallelism, fc_rate, fc_period_secs, labels, caller_ip, retried, last_error, response_status, response_headers, response_body, created_at, dlq_created_at)
-           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32)"#,
+        r#"INSERT INTO dlq_messages (dlq_id, tenant_id, message_id, kind, url, topic_name, endpoint_name, queue_name, schedule_id, method, headers, body, callback_url, callback_opts, failure_callback_url, failure_callback_opts, max_retries, retry_delay_expr, timeout_ms, flow_control_key, fc_parallelism, fc_rate, fc_period_secs, labels, redact_fields, caller_ip, retried, last_error, response_status, response_headers, response_body, created_at, dlq_created_at)
+           VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33)"#,
         params![
-            dlq_id,
-            row.tenant_id,
-            row.id,
-            row.kind,
-            row.url,
-            row.topic_name,
-            row.endpoint_name,
-            row.queue_name,
-            row.schedule_id,
-            row.method,
-            row.headers.to_string(),
-            row.body,
-            row.callback_url,
-            row.callback_opts.as_ref().map(|v| v.to_string()),
-            row.failure_callback_url,
-            row.failure_callback_opts.as_ref().map(|v| v.to_string()),
-            row.max_retries,
-            row.retry_delay_expr,
-            row.timeout_ms,
-            row.flow_control_key,
-            row.fc_parallelism,
-            row.fc_rate,
-            row.fc_period_secs,
+            dlq_id, row.tenant_id, row.id, row.kind, row.url, row.topic_name, row.endpoint_name,
+            row.queue_name, row.schedule_id, row.method, row.headers.to_string(), row.body,
+            row.callback_url, row.callback_opts.as_ref().map(|v| v.to_string()),
+            row.failure_callback_url, row.failure_callback_opts.as_ref().map(|v| v.to_string()),
+            row.max_retries, row.retry_delay_expr, row.timeout_ms, row.flow_control_key,
+            row.fc_parallelism, row.fc_rate, row.fc_period_secs,
             serde_json::to_string(&row.labels).unwrap(),
-            row.caller_ip,
-            row.retried,
-            error,
+            row.redact_fields.as_ref().map(|v| v.to_string()),
+            row.caller_ip, row.retried, error,
             response.as_ref().and_then(|r| r.status),
-            response
-                .as_ref()
-                .and_then(|r| r.headers.as_ref())
-                .map(|v| v.to_string()),
-            response.as_ref().and_then(|r| r.body.clone()),
-            row.created_at,
-            now_ms(),
+            response.as_ref().and_then(|r| r.headers.as_ref()).map(|v| v.to_string()),
+            response.as_ref().and_then(|r| r.body.clone()), row.created_at, now_ms(),
         ],
     )?;
     tx.commit()?;
@@ -388,16 +365,8 @@ fn delete_leased_conn(
 const EVENT_INSERT_SQL: &str = r#"INSERT INTO message_events (tenant_id, time, message_id, state, error, next_delivery_time, url, topic_name, endpoint_name, schedule_id, queue_name, method, headers, body_base64, response_status, response_body_base64, response_headers, timeout_ms, callback_url, failure_callback_url, max_retries, retried, retry_delay_expr, labels)
            VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"#;
 
-/// appendEvent — one lifecycle row; best-effort outside state transactions.
-///
-/// `body_max` caps the message and response bodies copied into the event. QStash documents the log entry's
-/// `body` as the message body, so small messages keep it on every lifecycle row. Large ones
-/// do not, because the copy is not free: base64 inflates 1.33x and a message produces several
-/// rows, so a 200 KiB payload wrote ~536 KiB of `message_events` per delivery and a 1 MiB
-/// payload wrote ~2.7 MiB (both measured) — the amplification, not the delivery, was what
-/// pushed publish throughput down as bodies grew (1 KiB → 442 req/s, 1 MiB → 29 req/s).
-/// The full body is never lost: `/v2/messages/{id}` returns it while the message exists and
-/// the DLQ snapshot keeps it after a failure.
+/// appendEvent — best-effort lifecycle row outside state transactions; large bodies are
+/// omitted from events to avoid base64 write amplification while staying in messages/DLQ.
 pub fn append_event(
     conn: &Connection,
     m: &MessageRow,
@@ -406,31 +375,16 @@ pub fn append_event(
     body_max: usize,
 ) -> rusqlite::Result<()> {
     let stored_body = m.body.as_deref().filter(|b| b.len() <= body_max);
+    let headers = crate::redact::redact_headers(&m.headers, m.redact_fields.as_ref());
+    let body_b64 = crate::redact::redact_body_base64(stored_body, m.redact_fields.as_ref());
     let mut stmt = conn.prepare_cached(EVENT_INSERT_SQL)?;
     #[rustfmt::skip] stmt.execute(params![
-        m.tenant_id,
-        now_ms(),
-        m.id,
-        state,
-        extras.error,
-        extras.next_delivery_time,
-        m.url,
-        m.topic_name,
-        m.endpoint_name,
-        m.schedule_id,
-        m.queue_name,
-        m.method,
-        m.headers.to_string(),
-        body_to_base64(stored_body),
-        extras.response_status,
+        m.tenant_id, now_ms(), m.id, state, extras.error, extras.next_delivery_time, m.url,
+        m.topic_name, m.endpoint_name, m.schedule_id, m.queue_name, m.method, headers.to_string(),
+        body_b64, extras.response_status,
         body_to_base64(extras.response_body.as_deref().filter(|b| b.len() <= body_max)),
-        extras.response_headers.as_ref().map(|v| v.to_string()),
-        m.timeout_ms,
-        m.callback_url,
-        m.failure_callback_url,
-        m.max_retries,
-        m.retried,
-        m.retry_delay_expr,
+        extras.response_headers.as_ref().map(|v| v.to_string()), m.timeout_ms, m.callback_url,
+        m.failure_callback_url, m.max_retries, m.retried, m.retry_delay_expr,
         serde_json::to_string(&m.labels).unwrap(),
     ])?;
     Ok(())
@@ -502,7 +456,7 @@ pub fn cancel_message_by_id(
 }
 
 pub fn dlq_cols() -> &'static str {
-    "dlq_id, tenant_id, message_id, kind, url, topic_name, endpoint_name, queue_name, schedule_id, method, headers, body, callback_url, callback_opts, failure_callback_url, failure_callback_opts, max_retries, retry_delay_expr, timeout_ms, flow_control_key, fc_parallelism, fc_rate, fc_period_secs, labels, caller_ip, retried, last_error, response_status, response_headers, response_body, created_at, dlq_created_at"
+    "dlq_id, tenant_id, message_id, kind, url, topic_name, endpoint_name, queue_name, schedule_id, method, headers, body, callback_url, callback_opts, failure_callback_url, failure_callback_opts, max_retries, retry_delay_expr, timeout_ms, flow_control_key, fc_parallelism, fc_rate, fc_period_secs, labels, redact_fields, caller_ip, retried, last_error, response_status, response_headers, response_body, created_at, dlq_created_at"
 }
 
 pub fn row_to_dlq(row: &Row<'_>) -> rusqlite::Result<DlqRow> {
@@ -532,14 +486,15 @@ pub fn row_to_dlq(row: &Row<'_>) -> rusqlite::Result<DlqRow> {
         fc_rate: row.get(21)?,
         fc_period_secs: row.get(22)?,
         labels: serde_json::from_str(&row.get::<_, String>(23)?).unwrap_or_default(),
-        caller_ip: row.get(24)?,
-        retried: row.get(25)?,
-        last_error: row.get(26)?,
-        response_status: row.get(27)?,
-        response_headers: json_col(row, 28)?,
-        response_body: row.get::<_, Option<Vec<u8>>>(29)?,
-        created_at: row.get(30)?,
-        dlq_created_at: row.get(31)?,
+        redact_fields: json_col(row, 24)?,
+        caller_ip: row.get(25)?,
+        retried: row.get(26)?,
+        last_error: row.get(27)?,
+        response_status: row.get(28)?,
+        response_headers: json_col(row, 29)?,
+        response_body: row.get::<_, Option<Vec<u8>>>(30)?,
+        created_at: row.get(31)?,
+        dlq_created_at: row.get(32)?,
     })
 }
 
@@ -577,7 +532,7 @@ pub fn requeue_dlq_row(
         fc_rate: row.fc_rate,
         fc_period_secs: row.fc_period_secs,
         labels: row.labels.clone(),
-        redact_fields: None,
+        redact_fields: row.redact_fields.clone(),
         caller_ip: row.caller_ip.clone(),
         retried: 0,
         leased_until: None,

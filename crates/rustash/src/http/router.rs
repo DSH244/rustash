@@ -1,10 +1,5 @@
-//! The single route registration point.
-//!
-//! Three tables describe the whole surface — unversioned, versioned-but-public, and the
-//! authed API — and [`build_router`] is the only place that instantiates them. `/v2` and
-//! `/v1` are expanded from [`API_PREFIXES`], so the two surfaces cannot answer different
-//! route sets; `tools/check-structure.sh` re-expands these same tables and diffs the result
-//! against the pre-split route list.
+//! The single route registration point. `/v2` and `/v1` expand from [`API_PREFIXES`],
+//! so both surfaces share identical route tables (verified by `tools/check-structure.sh`).
 
 use axum::extract::DefaultBodyLimit;
 use axum::middleware;
@@ -87,6 +82,7 @@ fn api_routes() -> Vec<Route> {
         ),
         ("/schedules/*tail", any(schedules::schedules_dispatch)),
         ("/globalParallelism", get(flow_control::global_parallelism)),
+        ("/flowControl", get(flow_control::list_flow_control)),
         ("/flowControl/:key", get(flow_control::get_flow_control)),
         (
             "/flowControl/:key/pause",
@@ -167,11 +163,7 @@ pub fn build_router(state: AppState) -> Router {
     }
     router
         .fallback(health::not_found)
-        // MAX_BODY_BYTES (10 MiB by default) is enforced by `check_body_limit` with the
-        // exact QStash 412. A physical ceiling 1 MiB above the business limit restores
-        // memory safety for chunked bodies (the disable() below had buffered any size
-        // first). The 413 for bodies far past the limit is outside QStash's documented
-        // behavior; 412 semantics stay exact within the documented range.
+        // Physical ceiling 1 MiB above MAX_BODY_BYTES so `check_body_limit` still returns 412.
         .layer(DefaultBodyLimit::max(
             state.config.max_body_bytes.saturating_add(1024 * 1024),
         ))
@@ -231,6 +223,7 @@ GET /v2/schedules
 POST /v2/schedules
 ANY /v2/schedules/*tail
 GET /v2/globalParallelism
+GET /v2/flowControl
 GET /v2/flowControl/:key
 ANY /v2/flowControl/:key/pause
 ANY /v2/flowControl/:key/resume
@@ -279,6 +272,7 @@ GET /v1/schedules
 POST /v1/schedules
 ANY /v1/schedules/*tail
 GET /v1/globalParallelism
+GET /v1/flowControl
 GET /v1/flowControl/:key
 ANY /v1/flowControl/:key/pause
 ANY /v1/flowControl/:key/resume
@@ -345,44 +339,30 @@ POST /admin/tenants/:id/rotate-keys
 
     #[test]
     fn expanded_route_paths_match_the_pre_split_contract() {
-        let expected = baseline_paths();
-        let actual = current_paths();
-        let missing: Vec<&String> = expected.iter().filter(|p| !actual.contains(p)).collect();
-        let extra: Vec<&String> = actual.iter().filter(|p| !expected.contains(p)).collect();
+        let (expected, actual) = (baseline_paths(), current_paths());
+        let missing: Vec<_> = expected.iter().filter(|p| !actual.contains(p)).collect();
+        let extra: Vec<_> = actual.iter().filter(|p| !expected.contains(p)).collect();
         assert!(
             missing.is_empty() && extra.is_empty(),
-            "route path sets differ\nmissing={missing:?}\nextra={extra:?}"
+            "missing={missing:?} extra={extra:?}"
         );
         assert_eq!(actual.len(), expected.len());
     }
 
     #[test]
     fn versioned_api_tables_are_identical_under_every_prefix() {
-        // The whole point of the prefix table: the two surfaces must not drift apart. Every
-        // suffix the expansion consumes is registered under every prefix, so compare the
-        // suffix sets and then require the fully expanded paths in the baseline contract.
-        let suffixes = {
-            let mut s: Vec<String> = api_routes()
-                .into_iter()
-                .map(|(suffix, _)| suffix.to_string())
-                .collect();
-            s.extend(
-                versioned_public_routes()
-                    .into_iter()
-                    .map(|(suffix, _)| suffix.to_string()),
-            );
-            s.sort();
-            s
-        };
+        let mut suffixes: Vec<String> = api_routes()
+            .into_iter()
+            .chain(versioned_public_routes())
+            .map(|(suffix, _)| suffix.to_string())
+            .collect();
+        suffixes.sort();
         assert_eq!(API_PREFIXES.len(), 2, "the alias table is v2 + v1");
         let baseline = baseline_paths();
         for prefix in API_PREFIXES {
             for suffix in &suffixes {
                 let full = format!("{prefix}{suffix}");
-                assert!(
-                    baseline.contains(&full),
-                    "{full} is not in the baseline contract"
-                );
+                assert!(baseline.contains(&full), "{full} missing from baseline");
             }
         }
     }

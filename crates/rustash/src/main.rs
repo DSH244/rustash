@@ -7,7 +7,6 @@ use rustash::{bootstrap, build_router, config::load_from_env, open_db, AppState,
 #[tokio::main]
 async fn main() {
     let config = Arc::new(load_from_env());
-    config.validate();
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -36,16 +35,16 @@ async fn main() {
     // them as expired leases (docker --restart / systemd does the pulling).
     let loop_handles = engine.spawn();
     tokio::spawn(async move {
-        // `std::process::exit` below ends the process on the first termination, so one
-        // join is enough; the loop shape was dropped for clippy::never_loop.
-        let h = loop_handles.into_iter().next();
-        if let Some(h) = h {
-            if h.await.is_err() {
+        if !loop_handles.is_empty() {
+            let (result, index, _) = futures_util::future::select_all(loop_handles).await;
+            if result.is_err() {
                 tracing::error!(
+                    loop_index = index,
                     "engine background loop terminated; exiting for supervisor restart"
                 );
             } else {
                 tracing::error!(
+                    loop_index = index,
                     "engine background loop exited unexpectedly; exiting for supervisor restart"
                 );
             }

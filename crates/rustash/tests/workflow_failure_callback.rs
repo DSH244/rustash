@@ -355,7 +355,7 @@ fn verify_signature(jwt: &str, url: &str, body: &[u8], key: &str) {
     hasher.update(body);
     assert_eq!(
         payload["body"],
-        b64.encode(hasher.finalize()),
+        base64::engine::general_purpose::URL_SAFE.encode(hasher.finalize()),
         "JWT body claim must match the received callback body"
     );
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).unwrap();
@@ -460,7 +460,12 @@ async fn workflow_failure_callback_uses_initial_payload_and_valid_signature() {
 async fn non_retryable_skips_retries_while_retryable_exhausts() {
     let app = TestApp::start().await;
     let sink = Sink::start().await;
-    sink.respond("/step489", 489, &[], r#"{"message":"non retryable"}"#);
+    sink.respond(
+        "/step489",
+        489,
+        &[("Upstash-NonRetryable-Error", "true")],
+        r#"{"message":"non retryable"}"#,
+    );
     sink.respond("/cb489", 200, &[], r#"{"ok":true}"#);
     sink.respond("/step500", 500, &[], r#"{"message":"retry me"}"#);
     sink.respond("/step500", 500, &[], r#"{"message":"retry me"}"#);
@@ -541,7 +546,12 @@ async fn failure_callback_retries_and_does_not_recurse() {
     let sink = Sink::start().await;
 
     // Callback fails once, then succeeds on its single retry.
-    sink.respond("/step3a", 489, &[], r#"{"message":"non retryable"}"#);
+    sink.respond(
+        "/step3a",
+        489,
+        &[("Upstash-NonRetryable-Error", "true")],
+        r#"{"message":"non retryable"}"#,
+    );
     sink.respond("/cb3a", 500, &[], r#"{"message":"callback failed"}"#);
     sink.respond("/cb3a", 200, &[], r#"{"ok":true}"#);
     let init3a = sink.url("/init3a");
@@ -592,7 +602,12 @@ async fn failure_callback_retries_and_does_not_recurse() {
     for _ in 0..3 {
         sink.respond("/cb3b", 500, &[], r#"{"message":"callback still failing"}"#);
     }
-    sink.respond("/step3b", 489, &[], r#"{"message":"non retryable"}"#);
+    sink.respond(
+        "/step3b",
+        489,
+        &[("Upstash-NonRetryable-Error", "true")],
+        r#"{"message":"non retryable"}"#,
+    );
     let init3b = sink.url("/init3b");
     let step3b = sink.url("/step3b");
     let cb3b = sink.url("/cb3b");
@@ -648,7 +663,12 @@ async fn failure_callback_retries_and_does_not_recurse() {
 async fn dirty_forward_headers_do_not_duplicate_framing() {
     let app = TestApp::start().await;
     let sink = Sink::start().await;
-    sink.respond("/step4", 489, &[], r#"{"message":"non retryable"}"#);
+    sink.respond(
+        "/step4",
+        489,
+        &[("Upstash-NonRetryable-Error", "true")],
+        r#"{"message":"non retryable"}"#,
+    );
     sink.respond("/cb4", 200, &[], r#"{"ok":true}"#);
     let init4 = sink.url("/init4");
     let step4 = sink.url("/step4");
@@ -766,7 +786,12 @@ async fn lazy_fetch_exemption_and_redaction() {
     assert_eq!(lazy_step.values_ci("content-length"), vec!["0"]);
 
     // Workflow failure callback with redact_fields=body hashes the INITIAL body.
-    sink.respond("/step5", 489, &[], r#"{"message":"non retryable"}"#);
+    sink.respond(
+        "/step5",
+        489,
+        &[("Upstash-NonRetryable-Error", "true")],
+        r#"{"message":"non retryable"}"#,
+    );
     sink.respond("/cb5", 200, &[], r#"{"ok":true}"#);
     let init5 = sink.url("/init5");
     let step5 = sink.url("/step5");

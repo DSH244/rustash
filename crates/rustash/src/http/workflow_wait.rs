@@ -93,12 +93,14 @@ pub(super) async fn wait_route(
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Response> {
-    let input: Value = serde_json::from_slice(&body).map_err(|_| AppError::internal())?;
+    let input: Value = serde_json::from_slice(&body)
+        .map_err(|e| AppError::validation(format!("invalid JSON: {e}")))?;
     let resume_url = input
         .get("url")
         .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
         .map(String::from)
-        .ok_or_else(AppError::internal)?; // missing url → 500 (url is NOT NULL)
+        .ok_or_else(|| AppError::validation("url is required"))?;
     let timeout_secs = parse_timeout_secs(input.get("timeout"));
     let timeout_at = now_ms() + timeout_secs * 1000;
     let (resume_headers, run_id) = workflow_resume_headers(&headers);
@@ -243,6 +245,14 @@ async fn notify_route(
         }));
     }
     state.engine.notify_dirty();
+    if let Some(run) = run_filter {
+        let Some(first) = notified.into_iter().next() else {
+            return Err(AppError::validation(format!(
+                "workflow run not found {run}"
+            )));
+        };
+        return Ok((StatusCode::CREATED, Json(first)).into_response());
+    }
     Ok((StatusCode::CREATED, Json(Value::Array(notified))).into_response())
 }
 

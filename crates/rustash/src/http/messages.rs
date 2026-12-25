@@ -3,7 +3,7 @@
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
 
@@ -11,7 +11,6 @@ use crate::store::{cancel_message_by_id, select_message_by_id};
 
 use super::auth::Authed;
 use super::error::{ApiResult, AppError};
-use super::wire::empty_chunked;
 use super::AppState;
 
 // ---------------------------------------------------------------------------
@@ -40,7 +39,7 @@ pub(super) async fn cancel_message(
         return Err(AppError::new(404, "message not found"));
     }
     state.engine.notify_dirty();
-    Ok(empty_chunked(StatusCode::ACCEPTED))
+    Ok((StatusCode::ACCEPTED, Json(json!({ "cancelled": 1 }))).into_response())
 }
 
 #[derive(serde::Deserialize)]

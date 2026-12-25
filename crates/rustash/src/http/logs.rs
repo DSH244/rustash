@@ -1,4 +1,4 @@
-//! `logs` and `events`: one query over `message_events`, two response field names.
+//! `logs` and `events`: one query over `message_events`, both returning `{"events": [...]}`.
 
 use axum::extract::{Query, State};
 use axum::Json;
@@ -19,13 +19,24 @@ pub(super) struct LogsQuery {
     #[serde(rename = "messageId")]
     message_id: Option<String>,
     state: Option<String>,
+    url: Option<String>,
+    #[serde(rename = "topicName")]
+    topic_name: Option<String>,
+    #[serde(rename = "scheduleId")]
+    schedule_id: Option<String>,
+    #[serde(rename = "queueName")]
+    queue_name: Option<String>,
+    label: Option<String>,
+    #[serde(rename = "fromDate")]
+    from_date: Option<String>,
+    #[serde(rename = "toDate")]
+    to_date: Option<String>,
 }
 
 async fn logs_route(
     State(state): State<AppState>,
     Authed(tenant): Authed,
     Query(q): Query<LogsQuery>,
-    field: &'static str,
 ) -> ApiResult<Json<Value>> {
     let limit = q
         .count
@@ -39,9 +50,34 @@ async fn logs_route(
     );
     let mut args: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new(tenant.id.clone())];
     let mut idx = 2usize;
-    if let Some(mid) = q.message_id {
-        sql.push_str(&format!(" AND message_id = ?{}", idx));
-        args.push(Box::new(mid));
+    for (col, val) in [
+        ("message_id", q.message_id),
+        ("url", q.url),
+        ("topic_name", q.topic_name),
+        ("schedule_id", q.schedule_id),
+        ("queue_name", q.queue_name),
+    ] {
+        if let Some(v) = val.filter(|s| !s.is_empty()) {
+            sql.push_str(&format!(" AND {col} = ?{idx}"));
+            args.push(Box::new(v));
+            idx += 1;
+        }
+    }
+    if let Some(label) = q.label.filter(|s| !s.is_empty()) {
+        sql.push_str(&format!(
+            " AND EXISTS (SELECT 1 FROM json_each(message_events.labels) WHERE value = ?{idx})"
+        ));
+        args.push(Box::new(label));
+        idx += 1;
+    }
+    if let Some(ms) = q.from_date.as_deref().and_then(|s| s.parse::<i64>().ok()) {
+        sql.push_str(&format!(" AND time >= ?{idx}"));
+        args.push(Box::new(ms));
+        idx += 1;
+    }
+    if let Some(ms) = q.to_date.as_deref().and_then(|s| s.parse::<i64>().ok()) {
+        sql.push_str(&format!(" AND time <= ?{idx}"));
+        args.push(Box::new(ms));
         idx += 1;
     }
     if let Some(st) = q.state {
@@ -97,21 +133,20 @@ async fn logs_route(
     };
     let entries: Vec<Value> = page.iter().map(|e| e.to_log_json()).collect();
     let mut out = Map::new();
-    out.insert(field.to_string(), Value::Array(entries));
+    out.insert("events".to_string(), Value::Array(entries));
     if let Some(c) = next_cursor {
         out.insert("cursor".into(), json!(c));
     }
     Ok(Json(Value::Object(out)))
 }
 
-/// `GET /logs` and `GET /events` differ only in the response array's field name, so the
-/// route table points at two one-line wrappers instead of two inline closures.
+/// Official QStash returns `{"events": [...]}` on both `/logs` and `/events`.
 pub(super) async fn logs_handler(
     state: State<AppState>,
     authed: Authed,
     query: Query<LogsQuery>,
 ) -> ApiResult<Json<Value>> {
-    logs_route(state, authed, query, "logs").await
+    logs_route(state, authed, query).await
 }
 
 pub(super) async fn events_handler(
@@ -119,5 +154,5 @@ pub(super) async fn events_handler(
     authed: Authed,
     query: Query<LogsQuery>,
 ) -> ApiResult<Json<Value>> {
-    logs_route(state, authed, query, "events").await
+    logs_route(state, authed, query).await
 }

@@ -97,6 +97,7 @@ pub struct MessageSpec {
     pub retries: i64,
     pub retry_delay_expr: Option<String>,
     pub delay_secs: Option<i64>,
+    pub delay_ms: Option<i64>,
     pub not_before_secs: Option<i64>,
     pub labels: Vec<String>,
     pub dedupe_id: Option<String>,
@@ -124,6 +125,7 @@ impl Default for MessageSpec {
             retries: 0,
             retry_delay_expr: None,
             delay_secs: None,
+            delay_ms: None,
             not_before_secs: None,
             labels: vec![],
             dedupe_id: None,
@@ -277,33 +279,6 @@ pub fn parse_flow_control_value(key: &str, value: &str) -> VResult<FlowControlSp
     Ok(spec)
 }
 
-fn parse_redact_fields(input: &str) -> VResult<Value> {
-    let mut result = Map::new();
-    for part in input.split(',').map(|p| p.trim()).filter(|p| !p.is_empty()) {
-        if part == "body" {
-            result.insert("body".into(), json!(true));
-            continue;
-        }
-        if part == "headers" {
-            result.insert("headers".into(), json!(true));
-            continue;
-        }
-        if part.starts_with("header[") && part.ends_with(']') && part.len() > 8 {
-            let name = part[7..part.len() - 1].to_ascii_lowercase();
-            let entry = result
-                .entry("headerNames".to_string())
-                .or_insert_with(|| Value::Array(vec![]));
-            entry.as_array_mut().unwrap().push(json!(name));
-            continue;
-        }
-        return Err(ValidationError(format!(
-            "invalid Upstash-Redact-Fields directive \"{}\"",
-            part
-        )));
-    }
-    Ok(Value::Object(result))
-}
-
 /// The main parser — `parsePublishHeaders`. `entries` must be fetch-order (sorted,
 /// lowercased names). Accepts `Idempotency-Key` as an alias for the dedup id (task
 /// scope); `Upstash-Deduplication-Id` wins when both are present.
@@ -424,12 +399,14 @@ pub fn parse_publish_headers(entries: &[HeaderEntry], opts: &ParseOpts) -> VResu
     }
 
     let mut delay_secs = None;
+    let mut delay_ms = None;
     if let Some(delay) = get_first(entries, "upstash-delay") {
-        let n = parse_duration_secs(&delay, "Upstash-Delay")?;
-        if n < 0 {
+        let ms = parse_duration_ms(&delay, "Upstash-Delay")?;
+        if ms < 0 {
             return Err(ValidationError("Upstash-Delay must be >= 0".into()));
         }
-        delay_secs = Some(n);
+        delay_ms = Some(ms);
+        delay_secs = Some(ms / 1000);
     }
 
     let mut not_before_secs = None;
@@ -468,7 +445,7 @@ pub fn parse_publish_headers(entries: &[HeaderEntry], opts: &ParseOpts) -> VResu
         };
 
     let redact_fields = match get_first(entries, "upstash-redact-fields") {
-        Some(raw) => Some(parse_redact_fields(&raw)?),
+        Some(raw) => Some(crate::redact::parse_redact_fields(&raw)?),
         None => None,
     };
 
@@ -481,6 +458,7 @@ pub fn parse_publish_headers(entries: &[HeaderEntry], opts: &ParseOpts) -> VResu
         retries,
         retry_delay_expr,
         delay_secs,
+        delay_ms,
         not_before_secs,
         labels,
         dedupe_id,
@@ -502,6 +480,9 @@ pub fn parse_publish_headers(entries: &[HeaderEntry], opts: &ParseOpts) -> VResu
 pub fn spec_not_before(spec: &MessageSpec, now_ms: i64) -> Option<i64> {
     if let Some(n) = spec.not_before_secs {
         return Some(n * 1000);
+    }
+    if let Some(ms) = spec.delay_ms {
+        return Some(now_ms + ms);
     }
     if let Some(d) = spec.delay_secs {
         return Some(now_ms + d * 1000);
@@ -718,7 +699,7 @@ mod tests {
             &e(&[
                 ("upstash-label", "a, b ,,"),
                 ("upstash-content-based-deduplication", "true"),
-                ("upstash-redact-fields", "body,headers,header[secret]"),
+                ("upstash-redact-fields", "body,header,header[secret]"),
             ]),
             &opts(),
         )
@@ -729,6 +710,9 @@ mod tests {
             spec.redact_fields.unwrap(),
             json!({"body": true, "headers": true, "headerNames": ["secret"]})
         );
+        let plural =
+            parse_publish_headers(&e(&[("upstash-redact-fields", "headers")]), &opts()).unwrap();
+        assert_eq!(plural.redact_fields.unwrap(), json!({"headers": true}));
         let err =
             parse_publish_headers(&e(&[("upstash-redact-fields", "bogus")]), &opts()).unwrap_err();
         assert_eq!(err.0, "invalid Upstash-Redact-Fields directive \"bogus\"");
